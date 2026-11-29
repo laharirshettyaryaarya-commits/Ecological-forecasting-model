@@ -33,13 +33,47 @@ function Sparkline({ color, values = chartValues }: { color: string; values?: nu
 function Astrolabe({ day }: { day: number }) {
   const rotation = day * 11
   return <div className="astrolabe-wrap" aria-label={`Celestial positions for day ${day + 1}`}>
-    <svg className="astrolabe" viewBox="0 0 280 280" role="img" aria-label="Illustrative Navagraha astrolabe">
-      <defs><radialGradient id="core"><stop stopColor="#f5a623" stopOpacity=".17"/><stop offset="1" stopColor="#f5a623" stopOpacity="0"/></radialGradient><filter id="glow"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-      <circle cx="140" cy="140" r="125" fill="url(#core)"/><g fill="none" stroke="#e8b863" strokeOpacity=".27"><circle cx="140" cy="140" r="122"/><circle cx="140" cy="140" r="105"/><circle cx="140" cy="140" r="77"/><circle cx="140" cy="140" r="51"/><path d="M140 18v244M18 140h244M54 54l172 172M226 54 54 226"/></g>
+    <svg className="astrolabe" viewBox="0 0 280 280" role="img" aria-label="Illustrative Navagraha astrolabe with orbital paths and calibration marks">
+      <defs>
+        <radialGradient id="core"><stop stopColor="#f5a623" stopOpacity=".17"/><stop offset="1" stopColor="#f5a623" stopOpacity="0"/></radialGradient>
+        <radialGradient id="cyan-core"><stop stopColor="#64e9ff" stopOpacity=".22"/><stop offset="1" stopColor="#64e9ff" stopOpacity="0"/></radialGradient>
+        <filter id="glow"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      </defs>
+      <circle cx="140" cy="140" r="125" fill="url(#core)"/>
+      <circle cx="140" cy="140" r="35" fill="url(#cyan-core)"/>
+      <g fill="none" stroke="#e8b863" strokeOpacity=".22">
+        <circle cx="140" cy="140" r="122"/><circle cx="140" cy="140" r="105"/><circle cx="140" cy="140" r="77"/><circle cx="140" cy="140" r="51"/>
+        <path d="M140 18v244M18 140h244M54 54l172 172M226 54 54 226"/>
+      </g>
+      <g className="astrolabe-orbit astrolabe-orbit-gold" fill="none" stroke="#f5d061" strokeOpacity=".42">
+        <ellipse cx="140" cy="140" rx="111" ry="43" transform="rotate(-28 140 140)"/>
+        <ellipse cx="140" cy="140" rx="111" ry="43" transform="rotate(28 140 140)"/>
+        <path d="M37 90a116 116 0 0 1 75-49" strokeDasharray="2 5"/>
+      </g>
+      <g className="astrolabe-orbit astrolabe-orbit-cyan" fill="none" stroke="#64e9ff" strokeOpacity=".3" strokeDasharray="2 6">
+        <ellipse cx="140" cy="140" rx="95" ry="31" transform="rotate(90 140 140)"/>
+        <ellipse cx="140" cy="140" rx="69" ry="23" transform="rotate(-34 140 140)"/>
+      </g>
       <g fill="none" stroke="#00e6ed" strokeOpacity=".17" strokeDasharray="2 6"><circle cx="140" cy="140" r="91"/><circle cx="140" cy="140" r="64"/></g>
-      {Array.from({ length: 36 }, (_, i) => <line key={i} x1="140" y1="16" x2="140" y2={i % 3 === 0 ? 27 : 21} stroke="#f5a623" strokeOpacity=".55" transform={`rotate(${i * 10} 140 140)`} />)}
-      <g transform={`rotate(${rotation} 140 140)`} filter="url(#glow)"><circle cx="140" cy="19" r="5.5" fill="#f5a623"/><circle cx="213" cy="140" r="4" fill="#00efff"/><circle cx="140" cy="217" r="5" fill="#e79cff"/><circle cx="64" cy="140" r="4.5" fill="#f8ce78"/></g>
-      <circle cx="140" cy="140" r="29" fill="#10131d" stroke="#f5a623" strokeOpacity=".7"/><circle cx="140" cy="140" r="22" fill="none" stroke="#f5a623" strokeOpacity=".2"/><text x="140" y="138" fill="#f5c770" fontSize="12" textAnchor="middle" fontFamily="serif">ॐ</text><text x="140" y="154" fill="#9b8c72" fontSize="6" textAnchor="middle" letterSpacing="1.6">NAVAGRAHA</text>
+      {Array.from({ length: 72 }, (_, i) => <line key={i} x1="140" y1="16" x2="140" y2={i % 6 === 0 ? 28 : i % 3 === 0 ? 23 : 20} stroke={i % 6 === 0 ? "#f5d061" : "#e8b863"} strokeOpacity={i % 6 === 0 ? ".72" : ".4"} strokeWidth={i % 6 === 0 ? ".9" : ".55"} transform={`rotate(${i * 5} 140 140)`} />)}
+      <g fill="#c7a968" fontSize="5" fontFamily="monospace" letterSpacing=".3">
+        <text x="140" y="37" textAnchor="middle">0°</text><text x="242" y="142" textAnchor="middle">90°</text><text x="140" y="247" textAnchor="middle">180°</text><text x="38" y="142" textAnchor="middle">270°</text>
+      </g>
+      <g fill="none" stroke="#d7c38d" strokeOpacity=".55" strokeWidth=".7">
+        <path d="M89 58 72 47h-16M191 59l17-12h16M199 194l15 12h13M81 194l-14 12H50"/>
+      </g>
+      <g fill="#b9c4c5" fontSize="5.5" fontFamily="monospace" letterSpacing=".45">
+        <text x="53" y="44">SURYA · 0.98 AU</text><text x="226" y="44" textAnchor="end">CHANDRA · 384k KM</text>
+        <text x="226" y="216" textAnchor="end">GURU · 5.20 AU</text><text x="50" y="216">SHANI · 9.58 AU</text>
+      </g>
+      <g transform={`rotate(${rotation} 140 140)`} filter="url(#glow)">
+        <circle cx="140" cy="19" r="11" fill="#f5a623" fillOpacity=".1"/><circle cx="140" cy="19" r="7" fill="none" stroke="#f5a623" strokeOpacity=".75"/><circle cx="140" cy="19" r="3.2" fill="#f5d061"/>
+        <circle cx="213" cy="140" r="9" fill="#64e9ff" fillOpacity=".12"/><circle cx="213" cy="140" r="6.5" fill="none" stroke="#64e9ff" strokeOpacity=".7"/><circle cx="213" cy="140" r="2.8" fill="#64e9ff"/>
+        <circle cx="140" cy="217" r="10" fill="#e79cff" fillOpacity=".1"/><circle cx="140" cy="217" r="7" fill="none" stroke="#e79cff" strokeOpacity=".7"/><circle cx="140" cy="217" r="3" fill="#e79cff"/>
+        <circle cx="64" cy="140" r="9" fill="#f8ce78" fillOpacity=".1"/><circle cx="64" cy="140" r="6.5" fill="none" stroke="#f8ce78" strokeOpacity=".7"/><circle cx="64" cy="140" r="2.8" fill="#f8ce78"/>
+      </g>
+      <circle cx="140" cy="140" r="29" fill="#10131d" stroke="#f5a623" strokeOpacity=".7"/><circle cx="140" cy="140" r="22" fill="none" stroke="#64e9ff" strokeOpacity=".34"/><path d="M140 105v12m0 46v12m-35-35h12m46 0h12" stroke="#64e9ff" strokeOpacity=".45"/>
+      <text x="140" y="138" fill="#f5c770" fontSize="12" textAnchor="middle" fontFamily="serif">ॐ</text><text x="140" y="154" fill="#9b8c72" fontSize="6" textAnchor="middle" letterSpacing="1.6">NAVAGRAHA</text>
       <text x="140" y="9" fill="#bf9c5e" fontSize="7" textAnchor="middle" letterSpacing="2">SURYA</text><text x="260" y="143" fill="#bf9c5e" fontSize="7" textAnchor="end" letterSpacing="1.5">CHANDRA</text><text x="140" y="277" fill="#bf9c5e" fontSize="7" textAnchor="middle" letterSpacing="1.5">GURU</text>
     </svg>
     <div className="planet-legend"><span><i className="sun-dot"/> Sun</span><span><i className="moon-dot"/> Moon</span><span><i className="jupiter-dot"/> Jupiter</span><span><i className="saturn-dot"/> Saturn</span></div>
