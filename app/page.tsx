@@ -6,35 +6,58 @@ import Link from 'next/link'
 import OrbitalHeroArt from '../components/orbital-hero-art'
 import { COASTAL_STATES } from '@/lib/kala/regions'
 
-type ModelRunSignal = { stateCode: string; targetColumn: string; forecast: Array<{ date: string; value: number }> }
+type DatasetSummary = { id: string; name: string; stateCode: string; regionName: string; rowCount: number }
+type DatasetResponse = { datasets: DatasetSummary[] }
+type ForecastPoint = { date: string; value: number; lower: number; upper: number }
+type ModelRunSignal = {
+  id: string
+  stateCode: string
+  regionName: string
+  targetColumn: string
+  metrics: { rmse: number; testEnd: string; holdoutSamples: number }
+  forecast: ForecastPoint[]
+  createdAt: string
+}
 type ModelRunResponse = { runs: ModelRunSignal[] }
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleHelp, CloudRain, Crosshair, Database, Droplets, FlaskConical, Layers3, LocateFixed, MapPin, Menu, Moon, Orbit, Radio, RefreshCw, Satellite, Search, Settings2, ShieldAlert, Sun, Waves, Wind, X } from 'lucide-react'
+import { Activity, Bell, CalendarDays, ChevronDown, CircleHelp, CloudRain, Crosshair, Database, FlaskConical, Layers3, LocateFixed, MapPin, Menu, Orbit, Radio, RefreshCw, Satellite, Search, Settings2, ShieldAlert, Waves, X } from 'lucide-react'
 
 const cities = [
-  { name: 'Mangaluru', district: 'Dakshina Kannada', lat: '12.91° N', lon: '74.86° E', rain: 184, temp: 28, humidity: 82, tide: 2.4, risk: 'Elevated', note: 'Coastal surge watch' },
-  { name: 'Udupi', district: 'Udupi', lat: '13.34° N', lon: '74.74° E', rain: 162, temp: 27, humidity: 86, tide: 2.1, risk: 'Moderate', note: 'Monsoon advisory' },
-  { name: 'Karwar', district: 'Uttara Kannada', lat: '14.81° N', lon: '74.13° E', rain: 206, temp: 27, humidity: 88, tide: 2.7, risk: 'Elevated', note: 'High tide at 18:42' },
-  { name: 'Mysuru', district: 'Mysuru', lat: '12.30° N', lon: '76.64° E', rain: 74, temp: 29, humidity: 68, tide: 0.8, risk: 'Low', note: 'Sowing window open' },
-  { name: 'Mandya', district: 'Mandya', lat: '12.52° N', lon: '76.90° E', rain: 91, temp: 30, humidity: 64, tide: 0.7, risk: 'Low', note: 'Soil moisture stable' },
+  { name: 'Mangaluru', district: 'Dakshina Kannada', lat: '12.91° N', lon: '74.86° E' },
+  { name: 'Udupi', district: 'Udupi', lat: '13.34° N', lon: '74.74° E' },
+  { name: 'Karwar', district: 'Uttara Kannada', lat: '14.81° N', lon: '74.13° E' },
+  { name: 'Mysuru', district: 'Mysuru', lat: '12.30° N', lon: '76.64° E' },
+  { name: 'Mandya', district: 'Mandya', lat: '12.52° N', lon: '76.90° E' },
 ]
 const stations = [
-  { name: 'Karwar', x: 20, y: 20, value: '206 mm', sub: 'NORTH COAST' },
-  { name: 'Udupi', x: 32, y: 43, value: '162 mm', sub: 'COASTAL NODE' },
-  { name: 'Mangaluru', x: 42, y: 59, value: '184 mm', sub: 'SOUTH COAST' },
-  { name: 'Mysuru', x: 65, y: 62, value: '74 mm', sub: 'INLAND NODE' },
-  { name: 'Mandya', x: 73, y: 47, value: '91 mm', sub: 'CAUVERY BASIN' },
+  { name: 'Karwar', x: 20, y: 20 },
+  { name: 'Udupi', x: 32, y: 43 },
+  { name: 'Mangaluru', x: 42, y: 59 },
+  { name: 'Mysuru', x: 65, y: 62 },
+  { name: 'Mandya', x: 73, y: 47 },
 ]
-const chartValues = [22, 27, 24, 35, 29, 45, 39, 52, 44, 60, 49, 68, 57, 77, 62, 72, 59, 85, 68, 78, 57, 68, 49, 60, 44, 55, 37, 49, 31, 42, 26, 38, 20, 33, 17, 27, 13, 24, 10, 18]
+const EMPTY_DATASETS: DatasetSummary[] = []
+const EMPTY_MODEL_RUNS: ModelRunSignal[] = []
+
+async function fetchDashboardData<T>(url: string): Promise<T> {
+  const response = await fetch(url, { cache: 'no-store' })
+  const payload = await response.json()
+  if (!response.ok) throw new Error(payload.error ?? 'The research workspace could not be refreshed.')
+  return payload as T
+}
+
+function targetLabel(target: string) {
+  return ({ precipitation_mm: 'Rainfall', temperature_c: 'Air temperature', humidity_pct: 'Humidity', tide_m: 'Tide', sst_c: 'Sea-surface temperature', soil_moisture_pct: 'Soil moisture' } as Record<string, string>)[target] ?? target
+}
+
+function targetUnit(target: string) {
+  return ({ precipitation_mm: 'mm/day', temperature_c: '°C', humidity_pct: '%', tide_m: 'm', sst_c: '°C', soil_moisture_pct: '%' } as Record<string, string>)[target] ?? ''
+}
 
 function Card({ children, className = '', id }: { children: React.ReactNode; className?: string; id?: string }) {
   return <section id={id} className={`glass-card ${className}`}>{children}</section>
 }
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return <div className="section-label">{children}</div>
-}
-function Sparkline({ color, values = chartValues }: { color: string; values?: number[] }) {
-  const points = values.map((v, i) => `${(i * (100 / (values.length - 1))).toFixed(2)},${(100 - v).toFixed(2)}`).join(' ')
-  return <svg className="sparkline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points={points} fill="none" stroke={color} strokeWidth="2.5" vectorEffect="non-scaling-stroke" /></svg>
 }
 function Astrolabe({ day }: { day: number }) {
   const rotation = day * 11
@@ -106,17 +129,26 @@ function KarnatakaMap({ active, onSelect, showConnections, onReset }: { active: 
     <button type="button" className="map-control" aria-label="Reset map selection to Mangaluru" title="Reset map selection" onClick={onReset}><LocateFixed size={15}/></button>
   </div>
 }
-function WaveChart({ active }: { active: number }) {
-  const offset = active % 5
-  const rain = chartValues.map((v, i) => Math.min(98, Math.max(8, v + Math.sin(i * .8 + offset) * 9)))
-  const tide = chartValues.map((v, i) => Math.max(9, v * .56 + Math.sin(i * .55 + offset) * 8))
-  const coords = (values: number[]) => values.map((v, i) => `${i * (600 / (values.length - 1))},${180 - v * 1.48}`).join(' ')
-  return <svg className="wave-chart" viewBox="0 0 600 190" preserveAspectRatio="none" role="img" aria-label="Illustrative rainfall and tide forecast trends">
-    <defs><linearGradient id="rainFill" x1="0" x2="0" y1="0" y2="1"><stop stopColor="#00e4ed" stopOpacity=".23"/><stop offset="1" stopColor="#00e4ed" stopOpacity="0"/></linearGradient><linearGradient id="tideFill" x1="0" x2="0" y1="0" y2="1"><stop stopColor="#f5a623" stopOpacity=".16"/><stop offset="1" stopColor="#f5a623" stopOpacity="0"/></linearGradient></defs>
-    {[35, 75, 115, 155].map(y => <line key={y} x1="0" x2="600" y1={y} y2={y} stroke="#ffffff" strokeOpacity=".07" strokeDasharray="3 6"/>)}
-    <polygon points={`0,190 ${coords(rain)} 600,190`} fill="url(#rainFill)"/><polygon points={`0,190 ${coords(tide)} 600,190`} fill="url(#tideFill)"/>
-    <polyline points={coords(rain)} fill="none" stroke="#00e5ed" strokeWidth="2.2" vectorEffect="non-scaling-stroke"/><polyline points={coords(tide)} fill="none" stroke="#f5a623" strokeWidth="2" strokeDasharray="5 4" vectorEffect="non-scaling-stroke"/>
-    <line x1="396" x2="396" y1="10" y2="180" stroke="#f5a623" strokeOpacity=".45" strokeDasharray="3 5"/><circle cx="396" cy={180 - rain[26] * 1.48} r="4" fill="#00e5ed"/><circle cx="396" cy={180 - tide[26] * 1.48} r="3" fill="#f5a623"/>
+function WaveChart({ forecast, label }: { forecast: ForecastPoint[]; label: string }) {
+  if (!forecast.length) return <svg className="wave-chart" viewBox="0 0 600 190" role="img" aria-label="No persisted forecast is available"><text x="300" y="95" textAnchor="middle" fill="#8c91a0" fontSize="13">Run an experiment to chart saved forecasts.</text></svg>
+
+  const values = forecast.map((point) => point.value)
+  const minimum = Math.min(...values)
+  const maximum = Math.max(...values)
+  const padding = Math.max((maximum - minimum) * 0.12, Math.abs(maximum) * 0.05, 0.1)
+  const chartMinimum = minimum - padding
+  const chartMaximum = maximum + padding
+  const coords = forecast.map((point, index) => {
+    const x = forecast.length === 1 ? 300 : index * (600 / (forecast.length - 1))
+    const y = 170 - ((point.value - chartMinimum) / (chartMaximum - chartMinimum)) * 145
+    return { x, y }
+  })
+  const points = coords.map(({ x, y }) => `${x},${y}`).join(' ')
+
+  return <svg className="wave-chart" viewBox="0 0 600 190" preserveAspectRatio="none" role="img" aria-label={`${label} model forecast for ${forecast.length} days`}>
+    {[25, 61, 97, 133, 169].map((y) => <line key={y} x1="0" x2="600" y1={y} y2={y} stroke="#ffffff" strokeOpacity=".07" strokeDasharray="3 6"/>)}
+    <polyline points={points} fill="none" stroke="#00e5ed" strokeWidth="2.4" vectorEffect="non-scaling-stroke"/>
+    {coords.map(({ x, y }, index) => <circle key={forecast[index].date} cx={x} cy={y} r="4" fill="#10131d" stroke="#65faff" strokeWidth="2"/>)}
   </svg>
 }
 export default function Page() {
@@ -130,21 +162,45 @@ export default function Page() {
   const [searchQuery, setSearchQuery] = useState('')
   const [showMethodology, setShowMethodology] = useState(false)
   const [showConnections, setShowConnections] = useState(true)
-  const [updated, setUpdated] = useState('09:42:18 IST')
-  const selected = useMemo(() => cities.find(c => c.name === city) ?? cities[0], [city])
-  const { data: modelRunData } = useSWR<ModelRunResponse>('/api/model-runs', async (url: string) => {
-    const response = await fetch(url)
-    if (!response.ok) throw new Error('Unable to load regional model signals')
-    return response.json() as Promise<ModelRunResponse>
-  }, { refreshInterval: 30_000 })
+  const [updated, setUpdated] = useState<string | null>(null)
+  const selected = useMemo(() => cities.find((item) => item.name === city) ?? cities[0], [city])
+  const { data: datasetData, error: datasetError, isValidating: datasetsValidating, mutate: refreshDatasets } = useSWR<DatasetResponse>('/api/datasets', fetchDashboardData, {
+    refreshInterval: 60_000,
+    revalidateOnFocus: true,
+    revalidateOnReconnect: true,
+  })
+  const { data: modelRunData, error: modelRunError, isValidating: runsValidating, mutate: refreshRuns } = useSWR<ModelRunResponse>('/api/model-runs', fetchDashboardData, {
+    refreshInterval: 30_000,
+    revalidateOnFocus: true,
+    revalidateOnReconnect: true,
+  })
+  const datasets = datasetData?.datasets ?? EMPTY_DATASETS
+  const modelRuns = modelRunData?.runs ?? EMPTY_MODEL_RUNS
+  const latestRun = modelRuns[0]
+  const rainfallRun = modelRuns.find((run) => run.stateCode === 'KA' && run.targetColumn === 'precipitation_mm')
+  const latestForecast = latestRun?.forecast[0]
+  const visibleForecast = latestRun?.forecast.slice(0, Number.parseInt(range, 10)) ?? []
+  const forecastLabels = visibleForecast.length ? [...new Set([visibleForecast[0].date, visibleForecast[Math.floor((visibleForecast.length - 1) / 2)].date, visibleForecast[visibleForecast.length - 1].date])] : []
+  const forecastValues = visibleForecast.map((point) => point.value)
+  const forecastMinimum = forecastValues.length ? Math.min(...forecastValues) : 0
+  const forecastMaximum = forecastValues.length ? Math.max(...forecastValues) : 0
+  const forecastSpan = forecastMaximum - forecastMinimum || 1
+  const forecastAxisLabels = [1, 0.75, 0.5, 0.25, 0].map((fraction) => (forecastMinimum + forecastSpan * fraction).toFixed(1))
+  const rainWindow = rainfallRun?.forecast.find((point) => point.value >= 12 && point.value <= 50)
+  const karnatakaDatasetCount = datasets.filter((dataset) => dataset.stateCode === 'KA').length
+  const isRefreshing = datasetsValidating || runsValidating
+  const backendError = datasetError ?? modelRunError
   const regionalSignals = useMemo(() => ['precipitation_mm', 'tide_m'].flatMap((targetColumn) => COASTAL_STATES.flatMap((state) => {
     const run = modelRunData?.runs.find((item) => item.stateCode === state.code && item.targetColumn === targetColumn)
     const peak = run?.forecast.length ? run.forecast.reduce((current, point) => point.value > current.value ? point : current) : undefined
     return peak ? [{ stateName: state.name, targetColumn, value: peak.value, date: peak.date }] : []
   }).sort((a, b) => b.value - a.value).slice(0, 2)), [modelRunData?.runs])
-  const date = new Date(2026, 5, 14 + day)
-  const dateLabel = date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-  const updateTime = () => setUpdated(new Date().toLocaleTimeString('en-IN', { hour12: false, timeZone: 'Asia/Kolkata' }) + ' IST')
+  async function refreshSignals() {
+    const results = await Promise.allSettled([refreshDatasets(), refreshRuns()])
+    if (results.every((result) => result.status === 'fulfilled')) {
+      setUpdated(new Date().toLocaleTimeString('en-IN', { hour12: false, timeZone: 'Asia/Kolkata' }) + ' IST')
+    }
+  }
   const workspacePages = [
     { label: 'Coastal states', href: '/workspace/coastal-states' },
     { label: 'Dataset library', href: '/workspace/dataset-library' },
@@ -154,7 +210,7 @@ export default function Page() {
     { label: 'Field windows', href: '/workspace/field-windows' },
   ]
   const matchingPages = workspacePages.filter((page) => page.label.toLowerCase().includes(searchQuery.trim().toLowerCase()))
-  const nextRange = range === '24H' ? '7D' : range === '7D' ? '30D' : '24H'
+  const nextRange = range === '3D' ? '7D' : range === '7D' ? '14D' : '3D'
 
   return <main className="dashboard-shell">
     <aside className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}>
@@ -184,8 +240,8 @@ export default function Page() {
       </section>}
       {showNotice && <section className="notice-pop" id="regional-signal-popover" aria-label="Regional model signal watch" aria-live="polite"><div className="notice-pop-heading"><div><b>Regional model watch</b><span>Highest available signal peaks</span></div><button type="button" onClick={() => setShowNotice(false)} aria-label="Dismiss regional signal watch">×</button></div>{regionalSignals.length ? <div className="notice-signal-list">{regionalSignals.map((signal) => <div className="notice-signal" key={`${signal.targetColumn}-${signal.stateName}`}><span>{signal.targetColumn === 'precipitation_mm' ? 'RAINFALL' : 'TIDE'}</span><b>{signal.stateName}</b><small>{signal.value.toFixed(2)} {signal.targetColumn === 'precipitation_mm' ? 'mm/day' : 'm'} · {signal.date}</small></div>)}</div> : <p className="notice-pop-empty">No evaluated coastal rainfall or tide runs are available yet.</p>}<p className="notice-pop-caveat">Model-relative peaks are not official alerts. Flood probability and regional snowfall are not currently modelled.</p><Link href="/workspace/coastal-states" onClick={() => setShowNotice(false)}>Open regional map <span>↗</span></Link></section>}
       <div className="content-wrap">
-        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/> INDIAN COASTAL OBSERVATORY <span className="eyebrow-line"/></div><h1>Research <em>overview.</em></h1><p>Connect environmental histories and test the signals behind regional forecasts.</p></div><div className="heading-actions"><button className="outline-button" onClick={updateTime}><RefreshCw size={14}/> Refresh signals</button><button type="button" className="period-button" aria-label={`Change chart range, currently ${range}`} onClick={() => setRange(nextRange)}><CalendarDays size={14}/> {range} <ChevronDown size={13}/></button></div></div>
-        {showDataBanner && <div className="data-banner"><div className="banner-icon"><CircleHelp size={15}/></div><span><b>Overview cards are illustrative sample values.</b> Use the research workspace below for NASA POWER observations, live JPL Horizons positions, uploaded histories and evaluated model runs. Forecasts are not official warnings.</span><button onClick={() => setShowDataBanner(false)} aria-label="Dismiss note"><X size={14}/></button></div>}
+        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/> INDIAN COASTAL OBSERVATORY <span className="eyebrow-line"/></div><h1>Research <em>overview.</em></h1><p>Live summary of saved observations and evaluated regional forecasts.</p></div><div className="heading-actions"><button className="outline-button" onClick={() => void refreshSignals()} disabled={isRefreshing}><RefreshCw size={14} className={isRefreshing ? 'spin' : undefined}/> {isRefreshing ? 'Syncing data' : 'Refresh data'}</button><button type="button" className="period-button" aria-label={`Change forecast range, currently ${range}`} onClick={() => setRange(nextRange)}><CalendarDays size={14}/> {range} <ChevronDown size={13}/></button></div></div>
+        {showDataBanner && <div className={`data-banner ${backendError ? 'data-banner-error' : ''}`} role={backendError ? 'alert' : 'status'} aria-live="polite"><div className="banner-icon"><CircleHelp size={15}/></div><span>{backendError ? <><b>Backend connection issue.</b> {backendError.message} Use Refresh data to retry.</> : datasetData && modelRunData ? <><b>Live backend connected.</b> {datasets.length} saved datasets and {modelRuns.length} evaluated model runs are loaded from the shared workspace. Forecasts are research output, not official warnings.</> : <><b>Connecting to the research backend.</b> Loading saved datasets and model runs from the shared workspace…</>}</span><button onClick={() => setShowDataBanner(false)} aria-label="Dismiss connection status"><X size={14}/></button></div>}
         <section className="editorial-hero" aria-labelledby="editorial-hero-title">
           <div className="editorial-copy"><span className="editorial-kicker">CELESTIAL OBSERVATORY · FIELD STUDY / 01</span><h2 id="editorial-hero-title">The sky, in <em>motion.</em></h2><p>Trace planetary geometry alongside the coasts and climate signals shaping this research.</p><Link href="/workspace/jpl-positions" className="editorial-link">Explore planetary data <span aria-hidden="true">↗</span></Link></div>
           <div className="editorial-art"><OrbitalHeroArt/><span className="art-caption">SOLAR SYSTEM <i/> ILLUSTRATIVE ORBITS · NOT TO SCALE</span></div>
@@ -198,23 +254,23 @@ export default function Page() {
           <Link href="/workspace/forecasts"><Waves size={16}/><span><b>Forecasts</b><small>Inspect holdout results and uncertainty</small></span><span aria-hidden="true">↗</span></Link>
           <Link href="/workspace/field-windows"><CalendarDays size={16}/><span><b>Field windows</b><small>Screen model rainfall windows</small></span><span aria-hidden="true">↗</span></Link>
         </div>
-        <div className="metrics-grid">
-          <Card className="metric-card"><div className="metric-top"><span>MONSOON RAINFALL</span><div className="metric-icon cyan"><CloudRain size={15}/></div></div><div className="metric-number">{selected.rain}<small> mm</small></div><div className="metric-foot"><span className="positive"><ArrowUpRight size={13}/> 12.8%</span><span>vs seasonal avg.</span><Sparkline color="#00e5ed"/></div></Card>
-          <Card className="metric-card"><div className="metric-top"><span>COASTAL SEA TEMP.</span><div className="metric-icon blue"><Waves size={15}/></div></div><div className="metric-number">27.4<small> °C</small></div><div className="metric-foot"><span className="negative"><ArrowDownRight size={13}/> 0.6°</span><span>weekly variance</span><Sparkline color="#78adff" values={chartValues.map((v)=>100-v*.65)}/></div></Card>
-          <Card className="metric-card"><div className="metric-top"><span>HIGH TIDE WINDOW</span><div className="metric-icon gold"><Moon size={15}/></div></div><div className="metric-number">18:42<small> IST</small></div><div className="metric-foot"><span className="gold-copy"><ArrowUpRight size={13}/> {selected.tide} m</span><span>predicted peak</span><Sparkline color="#f5a623" values={chartValues.map((v,i)=>Math.max(9,v*.7+Math.sin(i)*8))}/></div></Card>
-          <Card className="metric-card"><div className="metric-top"><span>ATMOSPHERIC HUMIDITY</span><div className="metric-icon violet"><Wind size={15}/></div></div><div className="metric-number">{selected.humidity}<small> %</small></div><div className="metric-foot"><span className="positive"><ArrowUpRight size={13}/> 4.2%</span><span>moisture index</span><Sparkline color="#c39bff" values={chartValues.map((v,i)=>Math.min(90,v*.7+Math.cos(i)*18))}/></div></Card>
+        <div className="metrics-grid" aria-label="Live research metrics">
+          <Card className="metric-card"><div className="metric-top"><span>SAVED DATASETS</span><div className="metric-icon cyan"><Database size={15}/></div></div><div className="metric-number">{datasetData ? datasets.length : '—'}</div><div className="metric-foot">Persisted observation histories</div></Card>
+          <Card className="metric-card"><div className="metric-top"><span>EVALUATED MODEL RUNS</span><div className="metric-icon blue"><FlaskConical size={15}/></div></div><div className="metric-number">{modelRunData ? modelRuns.length : '—'}</div><div className="metric-foot">Saved chronological evaluations</div></Card>
+          <Card className="metric-card"><div className="metric-top"><span>LATEST HOLDOUT RMSE</span><div className="metric-icon gold"><Activity size={15}/></div></div><div className="metric-number">{latestRun ? latestRun.metrics.rmse.toFixed(2) : '—'}</div><div className="metric-foot">{latestRun ? `${targetLabel(latestRun.targetColumn)} · tested through ${latestRun.metrics.testEnd}` : 'No evaluated run available'}</div></Card>
+          <Card className="metric-card"><div className="metric-top"><span>NEXT SAVED FORECAST</span><div className="metric-icon violet"><CloudRain size={15}/></div></div><div className="metric-number">{latestForecast ? latestForecast.value.toFixed(2) : '—'}{latestForecast && targetUnit(latestRun?.targetColumn ?? '') && <small> {targetUnit(latestRun?.targetColumn ?? '')}</small>}</div><div className="metric-foot">{latestForecast ? `${targetLabel(latestRun?.targetColumn ?? '')} · ${latestForecast.date}` : 'No saved forecast available'}</div></Card>
         </div>
         <div className="hero-grid">
-          <Card className="astrolabe-card" ><div className="card-header"><div><SectionLabel><span className="label-gold"/> CELESTIAL MECHANICS</SectionLabel><h2>Navagraha <span>astrolabe</span></h2></div><Link className="tiny-menu" href="/workspace/jpl-positions" aria-label="Open live JPL positions"><Layers3 size={15}/></Link></div><Astrolabe day={day}/><div className="alignment-row"><span>LUNAR PHASE</span><b><span className="phase-icon">◐</span> Waxing crescent</b><span className="alignment-pill">+0.82 ALIGNMENT</span></div><div className="scrubber-label"><span>JUN 14</span><b>{dateLabel}</b><span>JUL 14</span></div><input aria-label="Scrub celestial timeline" type="range" min="0" max="30" value={day} onChange={e => setDay(Number(e.target.value))} className="timeline"/><div className="time-caption"><span>PAST</span><span>30-DAY CELESTIAL TIMELINE</span><span>FUTURE</span></div></Card>
-          <Card className="map-card" id="network"><div className="card-header map-header"><div><SectionLabel><span className="label-cyan"/> SPATIO-TEMPORAL GRAPH</SectionLabel><h2>Moisture <span>in motion</span></h2><p>Coastal-to-inland influence · Karnataka, IN</p></div><button type="button" className="map-layer" aria-pressed={showConnections} onClick={() => setShowConnections((visible) => !visible)}><Crosshair size={14}/> {showConnections ? 'Network view' : 'Stations only'} <ChevronDown size={12}/></button></div><div className="map-content"><KarnatakaMap active={city} onSelect={setCity} showConnections={showConnections} onReset={() => setCity('Mangaluru')}/></div><div className="map-footer"><div className="selected-place"><div className="place-pin"><Crosshair size={14}/></div><div><b>{selected.name} <span>· {selected.district}</span></b><small>{selected.lat} &nbsp; / &nbsp; {selected.lon}</small></div></div><div className="map-stat"><small>RAINFALL</small><b>{selected.rain} <i>mm</i></b></div><div className="map-stat"><small>NODE SIGNAL</small><b className="signal-good"><i/> 0.94</b></div></div></Card>
+          <Card className="astrolabe-card" ><div className="card-header"><div><SectionLabel><span className="label-gold"/> CELESTIAL MECHANICS</SectionLabel><h2>Navagraha <span>astrolabe</span></h2></div><Link className="tiny-menu" href="/workspace/jpl-positions" aria-label="Open live JPL positions"><Layers3 size={15}/></Link></div><Astrolabe day={day}/><div className="alignment-row"><span>POSITION DATA</span><b>Illustrative orbit geometry</b><span className="alignment-pill">NOT LIVE</span></div><div className="scrubber-label"><span>ORBIT VIEW</span><b>FRAME {String(day + 1).padStart(2, '0')}</b><span>SCHEMATIC</span></div><input aria-label="Rotate illustrative orbit view" type="range" min="0" max="30" value={day} onChange={e => setDay(Number(e.target.value))} className="timeline"/><div className="time-caption"><span>VISUAL ONLY</span><span>NOT A LIVE EPHEMERIS</span><span><Link href="/workspace/jpl-positions">OPEN JPL DATA</Link></span></div></Card>
+          <Card className="map-card" id="network"><div className="card-header map-header"><div><SectionLabel><span className="label-cyan"/> SAVED RESEARCH DATA</SectionLabel><h2>Regional <span>coverage</span></h2><p>Dataset and model history · Karnataka, IN</p></div><button type="button" className="map-layer" aria-pressed={showConnections} onClick={() => setShowConnections((visible) => !visible)}><Crosshair size={14}/> {showConnections ? 'Network view' : 'Stations only'} <ChevronDown size={12}/></button></div><div className="map-content"><KarnatakaMap active={city} onSelect={setCity} showConnections={showConnections} onReset={() => setCity('Mangaluru')}/></div><div className="map-footer"><div className="selected-place"><div className="place-pin"><Crosshair size={14}/></div><div><b>{selected.name} <span>· {selected.district}</span></b><small>{selected.lat} &nbsp; / &nbsp; {selected.lon}</small></div></div><div className="map-stat"><small>REGIONAL DATASETS</small><b>{karnatakaDatasetCount}</b></div><div className="map-stat"><small>HOLDOUT RMSE</small><b>{rainfallRun ? rainfallRun.metrics.rmse.toFixed(2) : '—'}</b></div></div></Card>
         </div>
         <div className="bottom-grid" id="forecast">
-          <Card className="chart-card"><div className="chart-heading"><div><SectionLabel><span className="label-cyan"/> COASTAL TELEMETRY</SectionLabel><h2>Tide &amp; monsoon <span>resonance</span></h2></div><div className="range-switch" role="group" aria-label="Chart time range">{['24H','7D','30D'].map(item => <button key={item} onClick={() => setRange(item)} className={range === item ? 'active-range' : ''}>{item}</button>)}</div></div><div className="chart-legend"><span><i className="legend-cyan"/> Precipitation <b>184 mm</b></span><span><i className="legend-gold dashed"/> Lunar tide model <b>2.4 m</b></span><span className="chart-scale">{range === '24H' ? '6 HOUR INTERVALS' : range === '30D' ? 'WEEKLY INTERVALS' : 'DAILY INTERVALS'}</span></div><div className="chart-wrap"><div className="chart-y-labels"><span>100</span><span>75</span><span>50</span><span>25</span><span>0</span></div><WaveChart active={range === '24H' ? 1 : range === '30D' ? 3 : 0}/><div className="chart-x-labels"><span>JUN 14</span><span>JUN 17</span><span>JUN 20</span><span>JUN 23</span><span>JUN 27</span><span>JUN 30</span></div></div><div className="chart-note"><span className="live-dot"/> Correlation window detected <b>+12 days</b><span className="note-detail">Lunar perigee → coastal precipitation response</span></div></Card>
-          <Card className="muhurta-card" id="muhurta"><div className="muhurta-top"><div><SectionLabel><span className="label-gold"/> AGRICULTURAL INTELLIGENCE</SectionLabel><h2>Field <em>almanac</em></h2></div><div className="muhurta-seal"><span>शुभ</span></div></div><p className="muhurta-intro">Model-suggested sowing windows<br/>for the coming monsoon.</p><div className="crop-select"><div><span className="crop-symbol">✳</span><div><small>CROP &amp; LOCATION</small><b>Paddy · {selected.name}</b></div></div><ChevronDown size={14}/></div><div className="window-card"><div className="window-head"><span>PRIMARY WINDOW</span><span className="window-status"><i/> FAVORABLE</span></div><div className="window-dates">18 <small>—</small> 24 <span>JUN</span></div><div className="window-progress"><span/></div><div className="confidence-row"><span>AI ALIGNMENT SCORE <b>92%</b></span><span className="confidence-stars">✦ ✦ ✦ ✦</span></div></div><div className="muhurta-footer"><span><Droplets size={13}/> Soil moisture <b>Optimal</b></span><span><Sun size={13}/> Rain onset <b>Jun 16</b></span></div></Card>
+          <Card className="chart-card"><div className="chart-heading"><div><SectionLabel><span className="label-cyan"/> SAVED MODEL OUTPUT</SectionLabel><h2>{latestRun ? targetLabel(latestRun.targetColumn) : 'Regional'} <span>forecast</span></h2></div><div className="range-switch" role="group" aria-label="Forecast display horizon">{['3D','7D','14D'].map((item) => <button key={item} type="button" onClick={() => setRange(item)} aria-pressed={range === item} className={range === item ? 'active-range' : ''}>{item}</button>)}</div></div><div className="chart-legend"><span><i className="legend-cyan"/> {latestRun ? targetLabel(latestRun.targetColumn) : 'Model target'} <b>{latestForecast ? `${latestForecast.value.toFixed(2)} ${targetUnit(latestRun?.targetColumn ?? '')}` : 'No saved output'}</b></span><span className="chart-scale">{latestRun ? `HOLDOUT THROUGH ${latestRun.metrics.testEnd}` : 'AWAITING MODEL RUN'}</span></div><div className="chart-wrap"><div className="chart-y-labels">{forecastAxisLabels.map((label, index) => <span key={`${label}-${index}`}>{visibleForecast.length ? label : '—'}</span>)}</div><WaveChart forecast={visibleForecast} label={latestRun ? targetLabel(latestRun.targetColumn) : 'Regional'}/><div className="chart-x-labels">{forecastLabels.length ? forecastLabels.map((label) => <span key={label}>{label.slice(5)}</span>) : <span>Awaiting saved forecast</span>}</div></div><div className="chart-note"><span className="live-dot"/> {latestRun ? `Chronological holdout · RMSE ${latestRun.metrics.rmse.toFixed(2)} ${targetUnit(latestRun.targetColumn)}` : 'No evaluated model run is available.'}<span className="note-detail">Research output · not an official warning</span></div></Card>
+          <Card className="muhurta-card" id="muhurta"><div className="muhurta-top"><div><SectionLabel><span className="label-gold"/> RULE-BASED SCREEN · RESEARCH AID</SectionLabel><h2>Rainfall <em>window</em></h2></div><div className="muhurta-seal"><span>12+</span></div></div><p className="muhurta-intro">First saved Karnataka forecast day<br/>between 12 and 50 mm/day.</p><div className="crop-select"><div><span className="crop-symbol"><CloudRain size={14}/></span><div><small>REGIONAL MODEL RUN</small><b>{rainfallRun?.regionName ?? 'Awaiting rainfall run'}</b></div></div><ChevronDown size={14}/></div><div className="window-card"><div className="window-head"><span>FIRST MATCHING FORECAST DAY</span><span className="window-status"><i/> {rainWindow ? 'MODEL MATCH' : 'NO MATCH'}</span></div><div className="window-dates">{rainWindow?.date ?? '—'}</div><div className="confidence-row"><span>FORECAST RAINFALL <b>{rainWindow ? `${rainWindow.value.toFixed(2)} mm/day` : 'Unavailable'}</b></span><span className="confidence-stars">MODEL</span></div></div><div className="muhurta-footer"><span><Database size={13}/> Source <b>Saved run</b></span><span><CircleHelp size={13}/> Not advice <b>Research only</b></span></div></Card>
         </div>
         <div className="alert-strip"><div className="alert-badge"><ShieldAlert size={16}/></div><div className="alert-text"><b>{regionalSignals.length ? `Highest model signal · ${regionalSignals[0].stateName}` : 'Regional model watch'}</b><span>{regionalSignals.length ? `${regionalSignals[0].targetColumn === 'precipitation_mm' ? 'Rainfall' : 'Tide'} peak ${regionalSignals[0].value.toFixed(2)} ${regionalSignals[0].targetColumn === 'precipitation_mm' ? 'mm/day' : 'm'} · relative model output only, not an official alert.` : 'No evaluated regional rainfall or tide runs are available yet.'}</span></div><span className="risk-tag">MODEL WATCH</span><button className="arrow-link" onClick={() => setShowNotice(!showNotice)} aria-label="View regional signal details">↗</button></div>
-        <footer className="footer"><span><Radio size={13}/> REGIONAL TELEMETRY <i/> {updated}</span><span>KALA-CHAKRA <b>·</b> SHARED RESEARCH <b>·</b> Indian coastal states</span><button type="button" aria-expanded={showMethodology} aria-controls="overview-methodology" onClick={() => setShowMethodology((open) => !open)}><CircleHelp size={13}/> Data methodology</button></footer>
-        {showMethodology && <section className="data-banner" id="overview-methodology" role="status"><div className="banner-icon"><CircleHelp size={15}/></div><span><b>Data methodology.</b> Overview cards are illustrative. Use the dataset library and ST-GNN lab for uploaded observations, chronological holdout scores, and reproducible runs.</span><button type="button" onClick={() => setShowMethodology(false)} aria-label="Close data methodology"><X size={14}/></button></section>}
+        <footer className="footer"><span><Radio size={13}/> {isRefreshing ? 'SYNCING WORKSPACE' : 'BACKEND SYNC'} <i/> {updated ?? 'AUTO-REFRESH ON'}</span><span>KALA-CHAKRA <b>·</b> SHARED RESEARCH <b>·</b> Indian coastal states</span><button type="button" aria-expanded={showMethodology} aria-controls="overview-methodology" onClick={() => setShowMethodology((open) => !open)}><CircleHelp size={13}/> Data methodology</button></footer>
+        {showMethodology && <section className="data-banner" id="overview-methodology" role="status"><div className="banner-icon"><CircleHelp size={15}/></div><span><b>Data methodology.</b> Dataset counts and saved model outputs load from Neon; uploaded CSV files are stored in private Vercel Blob. The forecast chart and rainfall screen use persisted model runs. The map and orbital illustration are schematic, and model output is not an official warning or agronomic advice.</span><button type="button" onClick={() => setShowMethodology(false)} aria-label="Close data methodology"><X size={14}/></button></section>}
       </div>
     </div>
   </main>
