@@ -10,7 +10,7 @@ export const PLANETS = [
   { name: 'Neptune', command: '899', key: 'neptune' },
 ] as const
 
-export type PlanetPosition = { name: string; longitudeDeg: number; latitudeDeg: number; distanceAu: number; source: 'NASA JPL Horizons' }
+export type PlanetPosition = { name: string; longitudeDeg: number; latitudeDeg: number; distanceAu: number; rightAscensionDeg: number; declinationDeg: number; dailyMotionDeg: number | null; source: 'NASA JPL Horizons' }
 
 function nextDay(date: string) {
   const next = new Date(`${date}T00:00:00.000Z`)
@@ -37,18 +37,34 @@ async function requestHorizons(command: string, start: string, stop: string, tim
   throw new Error('NASA JPL Horizons is temporarily unavailable.')
 }
 
-function parseVector(result: string) {
+function parseVectors(result: string) {
   const section = result.split('$$SOE')[1]?.split('$$EOE')[0]
-  if (!section) throw new Error('NASA Horizons did not return a vector for that date.')
-  const line = section.split(/\r?\n/).map((entry) => entry.trim()).find((entry) => entry && !entry.startsWith('!'))
-  if (!line) throw new Error('NASA Horizons returned an empty ephemeris.')
-  const values = line.split(',').map((entry) => entry.trim())
-  const x = Number(values[2])
-  const y = Number(values[3])
-  const z = Number(values[4])
-  if (![x, y, z].every(Number.isFinite)) throw new Error('NASA Horizons returned an unreadable vector.')
-  const distanceAu = Math.sqrt(x * x + y * y + z * z)
-  return { longitudeDeg: (Math.atan2(y, x) * 180 / Math.PI + 360) % 360, latitudeDeg: Math.atan2(z, Math.hypot(x, y)) * 180 / Math.PI, distanceAu }
+  if (!section) throw new Error('NASA Horizons did not return vectors for that date.')
+  const lines = section.split(/\r?\n/).map((entry) => entry.trim()).filter((entry) => entry && !entry.startsWith('!'))
+  if (!lines.length) throw new Error('NASA Horizons returned an empty ephemeris.')
+  return lines.map((line) => {
+    const values = line.split(',').map((entry) => entry.trim())
+    const x = Number(values[2])
+    const y = Number(values[3])
+    const z = Number(values[4])
+    if (![x, y, z].every(Number.isFinite)) throw new Error('NASA Horizons returned an unreadable vector.')
+    const longitudeDeg = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360
+    const latitudeDeg = Math.atan2(z, Math.hypot(x, y)) * 180 / Math.PI
+    const obliquity = 23.4392911 * Math.PI / 180
+    const equatorialY = y * Math.cos(obliquity) - z * Math.sin(obliquity)
+    const equatorialZ = y * Math.sin(obliquity) + z * Math.cos(obliquity)
+    return {
+      longitudeDeg,
+      latitudeDeg,
+      distanceAu: Math.sqrt(x * x + y * y + z * z),
+      rightAscensionDeg: (Math.atan2(equatorialY, x) * 180 / Math.PI + 360) % 360,
+      declinationDeg: Math.atan2(equatorialZ, Math.hypot(x, equatorialY)) * 180 / Math.PI,
+    }
+  })
+}
+
+function signedAngularChange(from: number, to: number) {
+  return ((to - from + 540) % 360) - 180
 }
 
 const requestSpacing = () => new Promise((resolve) => setTimeout(resolve, 700))
@@ -57,9 +73,19 @@ export async function fetchPlanetPositions(date: string): Promise<PlanetPosition
   const positions: PlanetPosition[] = []
   for (let index = 0; index < PLANETS.length; index += 1) {
     const planet = PLANETS[index]
-    const payload = await requestHorizons(planet.command, date, nextDay(date), 20_000)
+    const dayAfterNext = nextDay(nextDay(date))
+    const payload = await requestHorizons(planet.command, date, dayAfterNext, 20_000)
     if (!payload.result) throw new Error(payload.error ?? `No ephemeris data for ${planet.name}.`)
-    positions.push({ name: planet.name, ...parseVector(payload.result), source: 'NASA JPL Horizons' })
+    const vectors = parseVectors(payload.result)
+    const current = vectors[0]
+    const tomorrow = vectors[1]
+    if (!current) throw new Error(`NASA Horizons returned no ${planet.name} position for the selected date.`)
+    positions.push({
+      name: planet.name,
+      ...current,
+      dailyMotionDeg: tomorrow ? signedAngularChange(current.longitudeDeg, tomorrow.longitudeDeg) : null,
+      source: 'NASA JPL Horizons',
+    })
     if (index < PLANETS.length - 1) await requestSpacing()
   }
   return positions

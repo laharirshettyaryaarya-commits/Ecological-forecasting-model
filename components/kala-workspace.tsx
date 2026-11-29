@@ -6,6 +6,7 @@ import { Area, CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts'
 import { AlertTriangle, ArrowDownToLine, Atom, CalendarDays, Check, ChevronDown, CircleHelp, CloudDownload, Database, FileText, FlaskConical, Globe2, LoaderCircle, MapPin, Network, Orbit, Play, RefreshCw, Satellite, Trash2, Upload, Waves } from 'lucide-react'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { COASTAL_STATES, type CoastalState } from '@/lib/kala/regions'
+import IndiaRiskExplorer from '@/components/india-risk-explorer'
 
 type Dataset = {
   id: string
@@ -41,7 +42,7 @@ type EphemerisResponse = {
   date: string
   reference: string
   source: string
-  planets: Array<{ name: string; longitudeDeg: number; latitudeDeg: number; distanceAu: number }>
+  planets: Array<{ name: string; longitudeDeg: number; latitudeDeg: number; distanceAu: number; rightAscensionDeg: number; declinationDeg: number; dailyMotionDeg: number | null }>
   lunarNodes: Array<{ name: string; longitudeDeg: number; derived: boolean }>
   lunarPhase: { phase: string; elongationDeg: number; illuminationPct: number } | null
 }
@@ -63,9 +64,39 @@ function targetLabel(target: string) {
   return ({ precipitation_mm: 'Daily rainfall', temperature_c: 'Air temperature', humidity_pct: 'Relative humidity', tide_m: 'Daily high tide', sst_c: 'Sea-surface temperature', soil_moisture_pct: 'Soil moisture' } as Record<string, string>)[target] ?? target
 }
 
+function autoTargetFor(category: string, datasets: Dataset[]) {
+  const preferred = category === 'tides'
+    ? ['tide_m', 'sst_c', 'precipitation_mm']
+    : category === 'crops'
+      ? ['soil_moisture_pct', 'precipitation_mm', 'temperature_c']
+      : ['precipitation_mm', 'tide_m', 'temperature_c', 'humidity_pct', 'sst_c', 'soil_moisture_pct']
+  return preferred.find((target) => datasets.some((dataset) => dataset.columns.includes(target)))
+}
+
 const chartConfig = {
   value: { label: 'Model mean', color: 'var(--chart-1)' },
 } satisfies ChartConfig
+
+const NASA_PLANET_IMAGES: Record<string, { src: string; alt: string }> = {
+  Sun: { src: 'https://images-assets.nasa.gov/image/GSFC_20171208_Archive_e002035/GSFC_20171208_Archive_e002035~small.jpg', alt: 'NASA full-disk view of the Sun' },
+  Moon: { src: 'https://images-assets.nasa.gov/image/GSFC_20171208_Archive_e000868/GSFC_20171208_Archive_e000868~medium.jpg', alt: 'NASA image of the full Moon' },
+  Mercury: { src: 'https://images-assets.nasa.gov/image/PIA13477/PIA13477~medium.jpg', alt: 'NASA MESSENGER image showing scarps on Mercury' },
+  Venus: { src: 'https://images-assets.nasa.gov/image/PIA00252/PIA00252~medium.jpg', alt: 'NASA computer-simulated global view of Venus' },
+  Mars: { src: 'https://images-assets.nasa.gov/image/PIA00607/PIA00607~thumb.jpg', alt: 'NASA Hubble and Mars Global Surveyor view of Mars' },
+  Jupiter: { src: 'https://images-assets.nasa.gov/image/PIA25726/PIA25726~medium.jpg', alt: 'NASA Juno image of Jupiter and Io' },
+  Saturn: { src: 'https://images-assets.nasa.gov/image/PIA17218/PIA17218~medium.jpg', alt: 'NASA Cassini image of Saturn' },
+  Uranus: { src: 'https://images-assets.nasa.gov/image/PIA01281/PIA01281~thumb.jpg', alt: 'NASA Hubble image of Uranus and its rings' },
+  Neptune: { src: 'https://images-assets.nasa.gov/image/PIA02220/PIA02220~thumb.jpg', alt: 'NASA Voyager image of Neptune' },
+}
+
+function angularSeparationDegrees(a: EphemerisResponse['planets'][number], b: EphemerisResponse['planets'][number]) {
+  const radians = Math.PI / 180
+  const latitudeA = a.latitudeDeg * radians
+  const latitudeB = b.latitudeDeg * radians
+  const longitudeDifference = (b.longitudeDeg - a.longitudeDeg) * radians
+  const cosine = Math.sin(latitudeA) * Math.sin(latitudeB) + Math.cos(latitudeA) * Math.cos(latitudeB) * Math.cos(longitudeDifference)
+  return Math.acos(Math.max(-1, Math.min(1, cosine))) / radians
+}
 
 function StatePicker({ selected, onSelect }: { selected: string; onSelect: (state: CoastalState) => void }) {
   return <div className="coast-state-grid" role="group" aria-label="Select a coastal state">
@@ -152,10 +183,52 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
     : null, [activeRun, cropThreshold])
   const chartData = useMemo(() => activeRun?.forecast.map((point) => ({ ...point, band: Math.max(0, point.upper - point.lower) })) ?? [], [activeRun])
 
+  async function autoTrainAfterInsert(dataset: Dataset) {
+    const related = [dataset, ...(datasets.filter((item) => item.stateCode === dataset.stateCode && selectedIds.includes(item.id)))]
+    const uniqueRelated = [...new Map(related.map((item) => [item.id, item])).values()].slice(0, 10)
+    const targetColumn = autoTargetFor(dataset.category, uniqueRelated)
+    if (!targetColumn) {
+      setNotice({ kind: 'info', text: `Saved ${dataset.name}. Auto-training will start when this region has a supported rainfall, tide, temperature, humidity, sea-temperature, or soil-moisture target.` })
+      return
+    }
+
+    setPending('train')
+    setNotice({ kind: 'info', text: `${dataset.name} is saved. Automatically training ${targetLabel(targetColumn)} from ${uniqueRelated.length} selected regional dataset${uniqueRelated.length === 1 ? '' : 's'}…` })
+    try {
+      const response = await fetch('/api/model-runs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          datasetIds: uniqueRelated.map((item) => item.id),
+          stateCode: dataset.stateCode,
+          regionName: COASTAL_STATES.find((item) => item.code === dataset.stateCode)?.name ?? dataset.regionName,
+          targetColumn,
+          forecastDays,
+          includeCelestial,
+        }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? 'Automatic model training could not run.')
+      setActiveRun(payload.run)
+      setNotice({ kind: 'success', text: `Auto-training complete: ${targetLabel(targetColumn)} was scored on ${payload.run.metrics.holdoutSamples} unseen observations.` })
+      await Promise.all([refreshDatasets(), refreshRuns()])
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Add compatible history and try again.'
+      setNotice({ kind: 'info', text: `Dataset saved. Automatic training is waiting for compatible history: ${message}` })
+    } finally {
+      setPending(null)
+    }
+  }
+
   function setState(nextState: CoastalState) {
     setStateCode(nextState.code)
     setStation(nextState.nodes[0]?.name ?? '')
     setNotice(null)
+  }
+
+  function selectMapState(code: string) {
+    const nextState = COASTAL_STATES.find((item) => item.code === code)
+    if (nextState) setState(nextState)
   }
 
   async function uploadDataset(event: FormEvent<HTMLFormElement>) {
@@ -179,8 +252,8 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
       const input = document.getElementById('dataset-file') as HTMLInputElement | null
       if (input) input.value = ''
       setSelectedIds((current) => [...new Set([...current, payload.dataset.id])])
-      setNotice({ kind: 'success', text: `${payload.dataset.rowCount.toLocaleString()} dated rows added to the shared ${state.name} workspace.` })
       await refreshDatasets()
+      await autoTrainAfterInsert(payload.dataset)
     } catch (error) {
       setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Upload failed.' })
     } finally {
@@ -196,8 +269,8 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error ?? 'NASA POWER import failed.')
       setSelectedIds((current) => [...new Set([...current, payload.dataset.id])])
-      setNotice({ kind: 'success', text: `Imported ${payload.rowCount.toLocaleString()} daily NASA POWER observations for ${selectedStation.name}.` })
       await refreshDatasets()
+      await autoTrainAfterInsert(payload.dataset)
     } catch (error) {
       setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'NASA POWER import failed.' })
     } finally {
@@ -268,6 +341,13 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
   }
 
   const positionFormat = (value: number) => `${value.toFixed(2)}°`
+const rightAscensionFormat = (degrees: number) => {
+  const hours = degrees / 15
+  const wholeHours = Math.floor(hours)
+  const minutes = Math.floor((hours - wholeHours) * 60)
+  const seconds = (((hours - wholeHours) * 60) - minutes) * 60
+  return `${wholeHours.toString().padStart(2, '0')}h ${minutes.toString().padStart(2, '0')}m ${seconds.toFixed(1).padStart(4, '0')}s`
+}
 
   return <section className="research-workspace" data-section={section} aria-label="KALA-CHAKRA research workspace">
     <div className="research-hero">
@@ -307,7 +387,8 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
     </section>}
 
     <section className="research-section" id="regions">
-      <SectionTitle number="01" eyebrow="INDIA · COASTAL OBSERVATION NETWORK" title="Choose a coastal region" detail="State-resolved weather nodes seed the spatial graph. Select a monitoring location for imports and uploads." icon={MapPin}/>
+      <SectionTitle number="01" eyebrow="INDIA · COASTAL OBSERVATION NETWORK" title="Explore India’s state signals" detail="Use the state map to inspect model coverage, rainfall and tide runs, and the observations still needed for other hazards." icon={MapPin}/>
+      <IndiaRiskExplorer runs={runs} selectedStateCode={stateCode} onSelectState={selectMapState}/>
       <StatePicker selected={stateCode} onSelect={setState}/>
       <CoastalTelemetryPlot state={state} selectedStation={selectedStation.name} onSelect={setStation}/>
       <div className="state-detail-strip">
@@ -362,13 +443,18 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
     </section>
 
     <section className="research-section" id="celestial-live">
-      <SectionTitle number="03" eyebrow="POSITION SOURCE · NASA JPL HORIZONS" title="Query the sky, not a mock" detail="Fetch geocentric ecliptic vectors for the nine classical and outer planets at a chosen NASA calendar date (TDB)." icon={Orbit}/>
+      <SectionTitle number="03" eyebrow="POSITION SOURCE · NASA JPL HORIZONS" title="Query the sky, not a mock" detail="Fetch Earth-centered planetary positions, sky coordinates, and one-day apparent motion from NASA JPL Horizons." icon={Orbit}/>
       <div className="ephemeris-panel">
-        <div className="ephemeris-controls"><div className="ephemeris-source"><div className="source-icon source-icon-gold"><Satellite size={17}/></div><div><b>JPL Horizons API</b><span>Live positions · geometric vectors · Earth-centered</span></div></div><label className="research-field ephemeris-date"><span>NASA CALENDAR DATE · TDB</span><input type="date" value={ephemerisDate} onChange={(event) => setEphemerisDate(event.target.value)}/></label><button className="research-button" type="button" onClick={queryEphemeris} disabled={pending !== null}>{pending === 'ephemeris' ? <LoaderCircle size={14} className="spin"/> : <Satellite size={14}/>} Fetch positions</button></div>
+        <div className="ephemeris-controls"><div className="ephemeris-source"><div className="source-icon source-icon-gold"><Satellite size={17}/></div><div><b>JPL Horizons API</b><span>Live positions · geometric vectors · Earth-centered</span></div></div><label className="research-field ephemeris-date"><span>UTC CALENDAR DATE</span><input type="date" value={ephemerisDate} onChange={(event) => setEphemerisDate(event.target.value)}/></label><button className="research-button" type="button" onClick={queryEphemeris} disabled={pending !== null}>{pending === 'ephemeris' ? <LoaderCircle size={14} className="spin"/> : <Satellite size={14}/>} Fetch positions</button></div>
         {ephemeris ? <>
-          <div className="planetary-grid">{ephemeris.planets.map((planet) => <article className="planetary-card" key={planet.name}><span>{planet.name}</span><b>{positionFormat(planet.longitudeDeg)}</b><small>{planet.latitudeDeg.toFixed(2)}° lat · {planet.distanceAu.toFixed(3)} AU</small></article>)}</div>
+          <div className="planetary-grid">{ephemeris.planets.map((planet) => <article className="planetary-card" key={planet.name}><img className="planetary-photo" src={NASA_PLANET_IMAGES[planet.name]?.src} alt={NASA_PLANET_IMAGES[planet.name]?.alt ?? `NASA visual reference for ${planet.name}`} loading="lazy"/><span>{planet.name}</span><b>{positionFormat(planet.longitudeDeg)}</b><small>Ecliptic latitude {planet.latitudeDeg.toFixed(2)}° · distance {planet.distanceAu.toFixed(3)} AU</small><small>J2000 sky RA {rightAscensionFormat(planet.rightAscensionDeg)} · Dec {planet.declinationDeg.toFixed(2)}°</small><small className="planet-motion">Daily longitude {planet.dailyMotionDeg === null ? 'unavailable' : `${planet.dailyMotionDeg >= 0 ? '+' : ''}${planet.dailyMotionDeg.toFixed(3)}°`} {planet.dailyMotionDeg !== null && (planet.dailyMotionDeg < -0.01 ? '· retrograde' : '· direct')}</small></article>)}</div>
           <div className="lunar-row"><MoonIcon/><div><b>{ephemeris.lunarPhase?.phase ?? 'Lunar phase unavailable'}</b><span>{ephemeris.lunarPhase ? `${ephemeris.lunarPhase.illuminationPct.toFixed(1)}% illuminated · ${ephemeris.lunarPhase.elongationDeg.toFixed(1)}° elongation` : '—'}</span></div><div className="node-readout">{ephemeris.lunarNodes.map((node) => <span key={node.name}>{node.name.split(' ')[0]} <b>{positionFormat(node.longitudeDeg)}</b></span>)}</div></div>
-          <p className="ephemeris-caveat">{ephemeris.reference} Rahu/Ketu are derived mean lunar nodes, not physical planets. Coordinates shown are not sidereal; no ayanāṃśa correction is applied.</p>
+          {ephemeris.lunarPhase && <div className="tradition-tide-grid">
+            <article className="tradition-panel"><span className="research-eyebrow">INDIAN SKY-CALENDAR LENS · OBSERVATIONAL</span><b>Tithi {Math.floor(ephemeris.lunarPhase.elongationDeg / 12) + 1} of 30</b><span>Computed as each 12° step in Sun–Moon elongation; the 15-step waxing and waning halves are traditional lunar-calendar divisions. This is a geometric teaching aid, not a complete regional pañcāṅga calculation.</span><small>Indian timekeeping traditions also used the Sun’s shadow (śaṅku/gnomon) and water clocks (ghaṭī); observing nakṣatra and lunar phases provided calendar context. Methods varied by text, place, and era.</small><small>Surya Siddhānta and later jyotiṣa traditions model celestial cycles mathematically. Their historical methods can be compared with modern ephemerides; Purāṇic narratives are cultural texts, not instrument-calibrated weather records.</small></article>
+            <article className="tradition-panel tide-physics-panel"><span className="research-eyebrow">MODERN PHYSICS · TIDE-FORCING CONTEXT</span><b>Sun + Moon shape tidal forcing</b><span>The Moon’s and Sun’s differential gravity drives predictable astronomical tides; local coastline, bathymetry, winds, and pressure shape observed water levels and surge.</span><small>Planetary positions are shown for sky context. Their tidal influence at Earth is far smaller than the Moon’s and Sun’s; weather and climate forecasts need measured observations and validated models.</small></article>
+          </div>}
+          <CelestialAngleSummary ephemeris={ephemeris}/>
+          <p className="ephemeris-caveat">{ephemeris.reference} Rahu/Ketu are derived mean lunar nodes, not physical planets. Coordinates shown are not sidereal; no ayanāṃśa correction is applied. NASA image-library thumbnails are visual references only and never training inputs.</p>
         </> : <div className="ephemeris-empty"><Atom size={18}/><span>Positions will appear here from the live JPL Horizons response. The network call runs on the server.</span></div>}
       </div>
     </section>
@@ -430,6 +516,23 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
 
     <div className="science-footer"><span><Orbit size={14}/> KALA-CHAKRA · EXPERIMENTAL CLIMATE RESEARCH</span><span>Planetary timing is a hypothesis, not an established climate forcing. Ablation is a test, not proof of causality.</span><a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noreferrer">JPL Horizons ↗</a></div>
   </section>
+}
+
+function CelestialAngleSummary({ ephemeris }: { ephemeris: EphemerisResponse }) {
+  const moon = ephemeris.planets.find((planet) => planet.name === 'Moon')
+  const jupiter = ephemeris.planets.find((planet) => planet.name === 'Jupiter')
+  const saturn = ephemeris.planets.find((planet) => planet.name === 'Saturn')
+  const angles = [
+    { label: 'Sun–Moon elongation', value: ephemeris.lunarPhase?.elongationDeg, source: 'JPL lunar phase' },
+    { label: 'Moon–Jupiter / Bṛhaspati', value: moon && jupiter ? angularSeparationDegrees(moon, jupiter) : undefined, source: 'Derived from JPL vectors' },
+    { label: 'Moon–Saturn separation', value: moon && saturn ? angularSeparationDegrees(moon, saturn) : undefined, source: 'Derived from JPL vectors' },
+  ].filter((angle): angle is { label: string; value: number; source: string } => Number.isFinite(angle.value))
+
+  return <div className="celestial-angle-panel">
+    <div className="celestial-angle-heading"><span className="research-eyebrow">ANGULAR GEOMETRY</span><small>Earth-centered ecliptic directions</small></div>
+    <div className="celestial-angle-grid">{angles.map((angle) => <div key={angle.label}><span>{angle.label}</span><b>{angle.value.toFixed(1)}°</b><small>{angle.source}</small></div>)}</div>
+    <p>These angles are measured or derived from JPL ephemerides; they are descriptive features to test, not proof of a climate or tide cause.</p>
+  </div>
 }
 
 function MoonIcon() {

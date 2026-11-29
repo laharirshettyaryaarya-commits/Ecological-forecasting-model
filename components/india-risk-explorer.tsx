@@ -1,0 +1,338 @@
+'use client'
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CalendarDays, CloudRain, MapPin, Orbit, ShieldAlert, Waves, Wind, type LucideIcon } from 'lucide-react'
+import type { ExpressionSpecification, FilterSpecification, Map as MapLibreMap, StyleSpecification } from 'maplibre-gl'
+import { COASTAL_STATES } from '@/lib/kala/regions'
+
+type RiskRun = {
+  stateCode: string
+  targetColumn: string
+  forecast: Array<{ date: string; value: number; lower: number; upper: number }>
+  createdAt?: string
+  metrics?: { rmse?: number; mae?: number }
+}
+
+type LayerId = 'rainfall' | 'tide' | 'flood' | 'cyclone' | 'tsunami' | 'seasonal'
+
+type AdminArea = { featureName: string; label: string }
+
+type LayerDefinition = {
+  id: LayerId
+  label: string
+  targetColumn?: string
+  unit?: string
+  icon: LucideIcon
+  explanation: string
+}
+
+const INDIA_ADMIN_AREAS: AdminArea[] = [
+  { featureName: 'ANDAMAN & NICOBAR', label: 'Andaman & Nicobar Islands' },
+  { featureName: 'ANDHRA PRADESH', label: 'Andhra Pradesh' },
+  { featureName: 'ARUNACHAL PRADESH', label: 'Arunachal Pradesh' },
+  { featureName: 'ASSAM', label: 'Assam' },
+  { featureName: 'BIHAR', label: 'Bihar' },
+  { featureName: 'CHANDIGARH', label: 'Chandigarh' },
+  { featureName: 'CHHATTISGARH', label: 'Chhattisgarh' },
+  { featureName: 'DADRA,NAGAR HAVELI,DAMAN & DIU', label: 'Dadra & Nagar Haveli and Daman & Diu' },
+  { featureName: 'DELHI', label: 'Delhi' },
+  { featureName: 'GOA', label: 'Goa' },
+  { featureName: 'GUJARAT', label: 'Gujarat' },
+  { featureName: 'HARYANA', label: 'Haryana' },
+  { featureName: 'HIMACHAL PRADESH', label: 'Himachal Pradesh' },
+  { featureName: 'JHARKHAND', label: 'Jharkhand' },
+  { featureName: 'JAMMU & KASHMIR', label: 'Jammu & Kashmir' },
+  { featureName: 'KARNATAKA', label: 'Karnataka' },
+  { featureName: 'KERALA', label: 'Kerala' },
+  { featureName: 'LADAKH', label: 'Ladakh' },
+  { featureName: 'LAKSHADWEEP', label: 'Lakshadweep' },
+  { featureName: 'MADHYA PRADESH', label: 'Madhya Pradesh' },
+  { featureName: 'MAHARASHTRA', label: 'Maharashtra' },
+  { featureName: 'MANIPUR', label: 'Manipur' },
+  { featureName: 'MEGHALAYA', label: 'Meghalaya' },
+  { featureName: 'MIZORAM', label: 'Mizoram' },
+  { featureName: 'NAGALAND', label: 'Nagaland' },
+  { featureName: 'ODISHA', label: 'Odisha' },
+  { featureName: 'PUDUCHERRY', label: 'Puducherry' },
+  { featureName: 'PUNJAB', label: 'Punjab' },
+  { featureName: 'RAJASTHAN', label: 'Rajasthan' },
+  { featureName: 'SIKKIM', label: 'Sikkim' },
+  { featureName: 'TAMIL NADU', label: 'Tamil Nadu' },
+  { featureName: 'TELANGANA', label: 'Telangana' },
+  { featureName: 'TRIPURA', label: 'Tripura' },
+  { featureName: 'UTTAR PRADESH', label: 'Uttar Pradesh' },
+  { featureName: 'UTTARAKHAND', label: 'Uttarakhand' },
+  { featureName: 'WEST BENGAL', label: 'West Bengal' },
+]
+
+const LAYERS: LayerDefinition[] = [
+  { id: 'rainfall', label: 'Rainfall', targetColumn: 'precipitation_mm', unit: 'mm/day', icon: CloudRain, explanation: 'Daily rainfall model output over the run horizon. Map colors compare available state runs; they are not official warning thresholds.' },
+  { id: 'tide', label: 'Tide height', targetColumn: 'tide_m', unit: 'm', icon: Waves, explanation: 'Tide-gauge model output only. Astronomical tide is not the same as storm surge or coastal flood probability.' },
+  { id: 'flood', label: 'Flood', icon: ShieldAlert, explanation: 'Flood probability is not yet modelled. It needs calibrated runoff, elevation, drainage and river/coastal inundation observations.' },
+  { id: 'cyclone', label: 'Storm / cyclone', icon: Wind, explanation: 'Cyclone risk is not yet modelled. It needs wind, pressure and storm-track data; rainfall or planet positions alone are not enough.' },
+  { id: 'tsunami', label: 'Tsunami', icon: Orbit, explanation: 'Tsunami prediction is not generated here. It requires seismic observations and official INCOIS warning products.' },
+  { id: 'seasonal', label: 'Seasonal outlook', icon: CalendarDays, explanation: 'The current neural model produces 3–14 day forecasts. A months-ahead monsoon outlook needs a separate seasonal model and out-of-sample validation.' },
+]
+
+const COLORS = { low: '#39c9d6', mid: '#edb84d', high: '#f17a69', coastal: '#16404b', inland: '#172433', empty: '#101a27' }
+
+function normalizeName(value: string) {
+  return value.trim().toLowerCase().replace(/[^a-z]/g, '')
+}
+
+function areaFromFeatureName(featureName: string) {
+  return INDIA_ADMIN_AREAS.find((area) => normalizeName(area.featureName) === normalizeName(featureName))
+}
+
+function coastalStateForArea(area: AdminArea | undefined) {
+  if (!area) return undefined
+  const name = normalizeName(area.label)
+  return COASTAL_STATES.find((state) => normalizeName(state.name) === name || (state.code === 'OD' && name === 'orissa'))
+}
+
+function areaForStateCode(code: string) {
+  const state = COASTAL_STATES.find((item) => item.code === code)
+  return state ? INDIA_ADMIN_AREAS.find((area) => coastalStateForArea(area)?.code === state.code) : undefined
+}
+
+function latestRun(runs: RiskRun[], stateCode: string, targetColumn: string) {
+  return runs.find((run) => run.stateCode === stateCode && run.targetColumn === targetColumn)
+}
+
+function peakForecast(run: RiskRun | undefined) {
+  if (!run?.forecast.length) return undefined
+  return run.forecast.reduce((peak, point) => point.value > peak.value ? point : peak)
+}
+
+function fillExpression(runs: RiskRun[], layer: LayerDefinition): ExpressionSpecification {
+  const availableValues = COASTAL_STATES.flatMap((state) => {
+    if (!layer.targetColumn) return []
+    const peak = peakForecast(latestRun(runs, state.code, layer.targetColumn))
+    return peak && Number.isFinite(peak.value) ? [peak.value] : []
+  }).sort((a, b) => a - b)
+  const lower = availableValues[Math.floor((availableValues.length - 1) / 3)]
+  const upper = availableValues[Math.floor((availableValues.length - 1) * 2 / 3)]
+  const pairs: string[] = []
+
+  for (const area of INDIA_ADMIN_AREAS) {
+    const state = coastalStateForArea(area)
+    const peak = state && layer.targetColumn ? peakForecast(latestRun(runs, state.code, layer.targetColumn)) : undefined
+    const color = !state
+      ? COLORS.inland
+      : !peak
+        ? COLORS.coastal
+        : peak.value <= (lower ?? peak.value)
+          ? COLORS.low
+          : peak.value <= (upper ?? peak.value)
+            ? COLORS.mid
+            : COLORS.high
+    pairs.push(area.featureName, color)
+  }
+
+  return ['match', ['get', 'STNAME'], ...pairs, COLORS.empty] as unknown as ExpressionSpecification
+}
+
+export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectState }: {
+  runs: RiskRun[]
+  selectedStateCode: string
+  onSelectState: (stateCode: string) => void
+}) {
+  const mapContainerRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<MapLibreMap | null>(null)
+  const onSelectStateRef = useRef(onSelectState)
+  const [selectedAreaName, setSelectedAreaName] = useState(() => areaForStateCode(selectedStateCode)?.featureName ?? 'KARNATAKA')
+  const [layerId, setLayerId] = useState<LayerId>('rainfall')
+  const [mapLoaded, setMapLoaded] = useState(false)
+  const [mapError, setMapError] = useState(false)
+
+  onSelectStateRef.current = onSelectState
+
+  const selectedArea = useMemo(() => areaFromFeatureName(selectedAreaName) ?? INDIA_ADMIN_AREAS[15], [selectedAreaName])
+  const selectedCoastalState = coastalStateForArea(selectedArea)
+  const selectedLayer = LAYERS.find((layer) => layer.id === layerId) ?? LAYERS[0]
+  const selectedRun = selectedCoastalState && selectedLayer.targetColumn
+    ? latestRun(runs, selectedCoastalState.code, selectedLayer.targetColumn)
+    : undefined
+  const selectedPeak = peakForecast(selectedRun)
+
+  useEffect(() => {
+    const area = areaForStateCode(selectedStateCode)
+    if (area) setSelectedAreaName(area.featureName)
+  }, [selectedStateCode])
+
+  useEffect(() => {
+    let cancelled = false
+    let currentMap: MapLibreMap | null = null
+
+    async function initializeMap() {
+      try {
+        const [maplibre, pmtiles] = await Promise.all([import('maplibre-gl'), import('pmtiles')])
+        if (cancelled || !mapContainerRef.current) return
+
+        maplibre.setWorkerUrl('/maplibre-gl-worker.mjs')
+        const protocol = new pmtiles.Protocol()
+        maplibre.addProtocol('pmtiles', protocol.tile)
+        protocol.add(new pmtiles.PMTiles(`${window.location.origin}/india-states.pmtiles`))
+
+        const style: StyleSpecification = {
+          version: 8,
+          sources: {
+            'india-states': {
+              type: 'vector',
+              url: `pmtiles://${window.location.origin}/india-states.pmtiles`,
+            },
+          },
+          layers: [
+            { id: 'ocean', type: 'background', paint: { 'background-color': '#04111d' } },
+            {
+              id: 'state-fill',
+              type: 'fill',
+              source: 'india-states',
+              'source-layer': 'LGD_States',
+              paint: { 'fill-color': fillExpression(runs, selectedLayer), 'fill-opacity': 0.82 },
+            },
+            {
+              id: 'state-borders',
+              type: 'line',
+              source: 'india-states',
+              'source-layer': 'LGD_States',
+              paint: { 'line-color': '#58cbd8', 'line-width': 0.8, 'line-opacity': 0.58 },
+            },
+            {
+              id: 'selected-state-outline',
+              type: 'line',
+              source: 'india-states',
+              'source-layer': 'LGD_States',
+              filter: ['==', ['get', 'STNAME'], selectedAreaName] as FilterSpecification,
+              paint: { 'line-color': '#f5d061', 'line-width': 2.4, 'line-opacity': 1 },
+            },
+          ],
+        }
+
+        const createdMap = new maplibre.Map({
+          container: mapContainerRef.current,
+          style,
+          center: [79.1, 22.3],
+          zoom: 3.35,
+          minZoom: 3,
+          maxZoom: 6,
+          maxBounds: [[66, 5], [99, 38]],
+          attributionControl: false,
+          dragRotate: false,
+          pitchWithRotate: false,
+          cooperativeGestures: true,
+        })
+        currentMap = createdMap
+        mapRef.current = createdMap
+        createdMap.scrollZoom.disable()
+        createdMap.on('load', () => {
+          if (cancelled) return
+          setMapLoaded(true)
+          createdMap.on('click', 'state-fill', (event) => {
+            const featureName = String(event.features?.[0]?.properties?.STNAME ?? '')
+            const area = areaFromFeatureName(featureName)
+            if (!area) return
+            setSelectedAreaName(area.featureName)
+            const coastalState = coastalStateForArea(area)
+            if (coastalState) onSelectStateRef.current(coastalState.code)
+          })
+          createdMap.on('mouseenter', 'state-fill', () => { createdMap.getCanvas().style.cursor = 'pointer' })
+          createdMap.on('mouseleave', 'state-fill', () => { createdMap.getCanvas().style.cursor = '' })
+        })
+        createdMap.on('error', (event) => {
+          if (!cancelled && event.error) {
+            console.log('[v0] India state map error', event.error)
+            setMapError(true)
+          }
+        })
+      } catch (error) {
+        if (!cancelled) {
+          console.log('[v0] India state map initialization failed', error)
+          setMapError(true)
+        }
+      }
+    }
+
+    void initializeMap()
+    return () => {
+      cancelled = true
+      currentMap?.remove()
+      mapRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapLoaded) return
+    map.setPaintProperty('state-fill', 'fill-color', fillExpression(runs, selectedLayer))
+    map.setFilter('selected-state-outline', ['==', ['get', 'STNAME'], selectedAreaName] as FilterSpecification)
+  }, [runs, selectedLayer, selectedAreaName, mapLoaded])
+
+  function selectArea(featureName: string) {
+    const area = areaFromFeatureName(featureName)
+    if (!area) return
+    setSelectedAreaName(area.featureName)
+    const coastalState = coastalStateForArea(area)
+    if (coastalState) onSelectState(coastalState.code)
+  }
+
+  return <section className="india-risk-explorer" aria-labelledby="india-risk-heading">
+    <div className="india-risk-header">
+      <div>
+        <span className="india-risk-eyebrow"><span/> INDIA · STATE-LEVEL SIGNAL ATLAS</span>
+        <h3 id="india-risk-heading">The coast, <em>in context.</em></h3>
+        <p>Explore all 28 states and 8 union territories. Only trained, matching model runs appear as forecast color.</p>
+      </div>
+      <span className="india-map-source-tag">36 ADMIN AREAS · LGD / 2024</span>
+    </div>
+
+    <div className="india-layer-tabs" role="group" aria-label="Choose a map signal layer">
+      {LAYERS.map(({ id, label, icon: Icon }) => <button
+        key={id}
+        type="button"
+        className={`india-layer-tab ${layerId === id ? 'india-layer-active' : ''} india-layer-${id}`}
+        aria-pressed={layerId === id}
+        onClick={() => setLayerId(id)}
+      ><Icon size={13}/><span>{label}</span></button>)}
+    </div>
+
+    <div className="india-risk-layout">
+      <div className="india-map-column">
+        <div className="india-map-topline"><span>PROJECT SHASTRA PLOT</span><span><i className={mapLoaded ? 'map-ready-dot' : ''}/>{mapLoaded ? 'BOUNDARIES LOADED' : mapError ? 'MAP DATA UNAVAILABLE' : 'LOADING STATE GEOMETRY'}</span></div>
+        <div className="india-map-canvas-shell">
+          <div className="india-map-grid" aria-hidden="true"/>
+          <div ref={mapContainerRef} className="india-map-canvas" role="region" aria-label="Interactive map of India state and union territory boundaries"/>
+          {!mapLoaded && !mapError && <div className="india-map-loading" role="status">Loading India state boundaries…</div>}
+          {mapError && <div className="india-map-error" role="status">Map tiles could not load. Use the state selector to inspect available records.</div>}
+          <span className="india-map-coordinates india-map-coordinate-left">6°N — 37°N</span>
+          <span className="india-map-coordinates india-map-coordinate-right">68°E — 97°E</span>
+        </div>
+        <div className="india-map-legend">
+          <span><i className="india-legend-low"/> Lower</span><span><i className="india-legend-mid"/> Mid-range</span><span><i className="india-legend-high"/> Higher</span><span className="india-legend-caption">Relative to state runs shown · no official alert threshold</span>
+        </div>
+        <div className="india-map-attribution">LGD state boundary layer · 2024 snapshot via BharAtlas · research visualization, not a legal boundary reference.</div>
+      </div>
+
+      <aside className="india-risk-detail" aria-live="polite">
+        <label className="research-field india-state-select-field">
+          <span>SELECT STATE OR UNION TERRITORY</span>
+          <select value={selectedArea.featureName} onChange={(event) => selectArea(event.target.value)} aria-label="Select an Indian state or union territory">
+            {INDIA_ADMIN_AREAS.map((area) => <option key={area.featureName} value={area.featureName}>{area.label}</option>)}
+          </select>
+        </label>
+        <div className="india-selected-state"><span><MapPin size={13}/> SELECTED REGION</span><h4>{selectedArea.label}</h4><small>{selectedCoastalState ? `${selectedCoastalState.coast} · ${selectedCoastalState.nodes.length} listed coastal stations` : 'No station in the current coastal model graph'}</small></div>
+
+        {selectedLayer.targetColumn ? selectedPeak ? <div className="india-forecast-readout">
+          <span className="india-readout-label">MAX MODELLED {selectedLayer.label.toUpperCase()}</span>
+          <b>{selectedPeak.value.toFixed(2)} <small>{selectedLayer.unit}</small></b>
+          <span>Peak day · {selectedPeak.date}</span>
+          <small>Horizon: {selectedRun?.forecast.length ?? 0} days · model RMSE {selectedRun?.metrics?.rmse ?? 'not reported'}</small>
+        </div> : <div className="india-no-run"><span>NO MATCHING MODEL RUN</span><p>{selectedCoastalState ? `Train a ${selectedLayer.label.toLowerCase()} model from this region’s dated observations to populate this layer.` : 'This region is visible for geographic context; the current ST-GNN graph is limited to listed coastal stations.'}</p></div> : <div className="india-no-run india-not-modelled"><span>NOT MODELLED HERE</span><p>{selectedLayer.explanation}</p>{layerId === 'tsunami' && <a href="https://incois.gov.in/" target="_blank" rel="noreferrer">Open INCOIS official source ↗</a>}</div>}
+
+        <div className="india-data-bridge"><div className="india-bridge-icon"><Orbit size={15}/></div><div><b>Sky, sea &amp; tradition — separate signals</b><p>NASA JPL angles and lunar phase describe celestial geometry; tide gauges measure local water levels. Lunar cycles help explain spring-tide timing, while coast shape and weather govern local impacts. Purāṇic or pañcāṅga notes can be recorded as cultural context, not treated as validated forecast evidence. Planet images are visual references, never training data.</p></div></div>
+      </aside>
+    </div>
+
+    <div className="india-risk-method-note"><ShieldAlert size={14}/><span>Decision support only. The current model forecasts daily rainfall or tide height for 3–14 days; it does not issue seasonal outlooks, flood warnings, cyclone tracks, or tsunami alerts.</span></div>
+  </section>
+}

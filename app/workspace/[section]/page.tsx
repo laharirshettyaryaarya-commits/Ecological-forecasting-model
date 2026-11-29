@@ -3,7 +3,7 @@ import DashboardDetailPage from '@/components/dashboard-detail-page'
 import type { WorkspaceSection } from '@/components/kala-workspace'
 
 const sections: Record<string, { section: WorkspaceSection; title: string; eyebrow: string; description: string }> = {
-  'coastal-states': { section: 'regions', title: 'Coastal states', eyebrow: 'INDIA · COASTAL OBSERVATION NETWORK', description: 'Explore each coastal region, its observation nodes, coordinates, and spatial graph coverage.' },
+  'coastal-states': { section: 'regions', title: 'India state explorer', eyebrow: 'INDIA · STATE-LEVEL HAZARD RESEARCH', description: 'Explore all state and union territory boundaries, then inspect the modelled rainfall or tide signals available for each coastal region.' },
   'dataset-library': { section: 'data', title: 'Dataset library', eyebrow: 'INGEST · VALIDATE · CATALOG', description: 'Import long-run weather records and manage dated observations for your experiments.' },
   'jpl-positions': { section: 'ephemeris', title: 'JPL positions', eyebrow: 'POSITION SOURCE · NASA JPL HORIZONS', description: 'Fetch live Earth-centered planetary positions for a chosen NASA calendar date.' },
   'st-gnn-lab': { section: 'pipeline', title: 'ST-GNN lab', eyebrow: 'TRAIN · VALIDATE · ABLATE', description: 'Configure a spatio-temporal graph experiment and evaluate it on a chronological holdout.' },

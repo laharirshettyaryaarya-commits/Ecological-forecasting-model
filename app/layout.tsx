@@ -1,10 +1,11 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
+import 'maplibre-gl/dist/maplibre-gl.css'
 import './globals.css'
 
 export const metadata: Metadata = {
   title: 'KALA-CHAKRA — Coastal Climate Research',
-  description: 'A shared Indian coastal research workspace for historical climate datasets, NASA JPL Horizons ephemerides, spatio-temporal graph models, validation, and exploratory forecasts.',
+  description: 'An experimental India-wide climate research dashboard combining dated weather and tide observations, NASA JPL Horizons context, validated model runs, and state-level coastal coverage.',
   generator: 'v0.app',
   icons: {
     icon: [
