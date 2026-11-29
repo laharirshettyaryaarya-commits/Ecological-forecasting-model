@@ -3,7 +3,7 @@
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import useSWR from 'swr'
 import { Area, CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts'
-import { AlertTriangle, ArrowDownToLine, Atom, Check, ChevronDown, CircleHelp, CloudDownload, Database, FileText, FlaskConical, Globe2, LoaderCircle, MapPin, Network, Orbit, Play, RefreshCw, Satellite, Trash2, Upload, Waves } from 'lucide-react'
+import { AlertTriangle, ArrowDownToLine, Atom, CalendarDays, Check, ChevronDown, CircleHelp, CloudDownload, Database, FileText, FlaskConical, Globe2, LoaderCircle, MapPin, Network, Orbit, Play, RefreshCw, Satellite, Trash2, Upload, Waves } from 'lucide-react'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { COASTAL_STATES, type CoastalState } from '@/lib/kala/regions'
 
@@ -75,6 +75,43 @@ function StatePicker({ selected, onSelect }: { selected: string; onSelect: (stat
   </div>
 }
 
+function CoastalTelemetryPlot({ state, selectedStation, onSelect }: { state: CoastalState; selectedStation: string; onSelect: (name: string) => void }) {
+  const nodes = state.nodes
+  const longitudes = nodes.map((node) => node.longitude)
+  const latitudes = nodes.map((node) => node.latitude)
+  const minLongitude = Math.min(...longitudes) - 0.35
+  const maxLongitude = Math.max(...longitudes) + 0.35
+  const minLatitude = Math.min(...latitudes) - 0.35
+  const maxLatitude = Math.max(...latitudes) + 0.35
+  const point = (longitude: number, latitude: number) => ({ x: 52 + ((longitude - minLongitude) / (maxLongitude - minLongitude || 1)) * 560, y: 30 + ((maxLatitude - latitude) / (maxLatitude - minLatitude || 1)) * 210 })
+  const orderedNodes = [...nodes].sort((a, b) => b.latitude - a.latitude)
+  const path = orderedNodes.map((node) => { const { x, y } = point(node.longitude, node.latitude); return `${x},${y}` }).join(' ')
+
+  return <div className="coastal-telemetry-panel">
+    <div className="telemetry-panel-head"><div><span className="research-eyebrow">TACTICAL STATION VIEW · {state.coast.toUpperCase()}</span><b>{state.name} observation network</b></div><span className="telemetry-live"><i/> COORDINATES ACTIVE</span></div>
+    <div className="telemetry-plot-wrap">
+      <div className="telemetry-coordinate telemetry-coordinate-top"><span>{maxLongitude.toFixed(2)}° E</span><span>{((maxLongitude + minLongitude) / 2).toFixed(2)}° E</span><span>{minLongitude.toFixed(2)}° E</span></div>
+      <svg className="telemetry-plot" viewBox="0 0 660 270" role="img" aria-label={`${state.name} station coordinate plot, ${nodes.length} monitoring nodes. Select a point for station details.`}>
+        <defs><radialGradient id="telemetry-water"><stop stopColor="#0c3751" stopOpacity=".5"/><stop offset="1" stopColor="#04101d" stopOpacity=".1"/></radialGradient><filter id="telemetry-glow"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+        <rect width="660" height="270" fill="url(#telemetry-water)"/>
+        {[0, 1, 2, 3, 4].map((step) => <g key={step}><line x1={52 + step * 140} x2={52 + step * 140} y1="18" y2="250" stroke="#65d8ed" strokeOpacity=".13" strokeDasharray="2 6"/><line x1="42" x2="640" y1={30 + step * 52} y2={30 + step * 52} stroke="#65d8ed" strokeOpacity=".13" strokeDasharray="2 6"/></g>)}
+        <line x1="42" x2="640" y1="141" y2="141" stroke="#f5a623" strokeOpacity=".45" strokeDasharray="7 6"/>
+        <text x="48" y="135" fill="#f1bd5c" fontSize="8" letterSpacing="1.4">NETWORK MIDLINE</text>
+        {nodes.length > 1 && <polyline points={path} fill="none" stroke="#f5b84c" strokeOpacity=".62" strokeWidth="1.5" strokeDasharray="5 7"/>}
+        {nodes.map((node) => { const { x, y } = point(node.longitude, node.latitude); const active = selectedStation === node.name; return <g key={node.name} className="telemetry-node" role="button" tabIndex={0} aria-label={`Select ${node.name}, ${node.latitude.toFixed(4)} degrees north, ${node.longitude.toFixed(4)} degrees east`} aria-pressed={active} onClick={() => onSelect(node.name)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(node.name) } }}>
+          <circle cx={x} cy={y} r={active ? 17 : 13} fill={active ? '#f5a623' : '#1e90ff'} fillOpacity=".13" stroke={active ? '#f5b84c' : '#53dcf5'} strokeOpacity=".85"/>
+          <circle cx={x} cy={y} r={active ? 5 : 4} fill={active ? '#ffce74' : '#80f2ff'} filter="url(#telemetry-glow)"/>
+          <text x={x + 14} y={y - 10} fill={active ? '#ffe0a1' : '#c1d9e2'} fontSize="10" fontWeight="600">{node.name}</text>
+          <text x={x + 14} y={y + 4} fill="#7799a6" fontSize="7">{node.latitude.toFixed(2)}° N · {node.longitude.toFixed(2)}° E</text>
+        </g> })}
+        <text x="50" y="263" fill="#668796" fontSize="8" letterSpacing="1.2">LATITUDE / LONGITUDE STATION PLOT · NOT TO SCALE</text>
+      </svg>
+      <div className="telemetry-coordinate telemetry-coordinate-side"><span>{maxLatitude.toFixed(2)}° N</span><span>{minLatitude.toFixed(2)}° N</span></div>
+    </div>
+    <div className="telemetry-panel-foot"><span><i className="legend-cyan"/> Monitoring node</span><span><i className="legend-gold"/> Selected station</span><span className="telemetry-count">{nodes.length.toString().padStart(2, '0')} REGISTERED NODES</span></div>
+  </div>
+}
+
 function SectionTitle({ number, eyebrow, title, detail, icon: Icon }: { number: string; eyebrow: string; title: string; detail: string; icon: typeof Database }) {
   return <div className="research-title">
     <div className="research-step">{number}</div>
@@ -82,7 +119,9 @@ function SectionTitle({ number, eyebrow, title, detail, icon: Icon }: { number: 
   </div>
 }
 
-export default function KalaWorkspace() {
+export type WorkspaceSection = 'overview' | 'regions' | 'data' | 'ephemeris' | 'pipeline' | 'forecasts' | 'field-windows'
+
+export default function KalaWorkspace({ section = 'overview' }: { section?: WorkspaceSection }) {
   const { data: datasetResponse, error: datasetError, mutate: refreshDatasets } = useSWR<{ datasets: Dataset[] }>('/api/datasets', fetchJson, { refreshInterval: 30_000 })
   const { data: runResponse, error: runError, mutate: refreshRuns } = useSWR<{ runs: ModelRun[] }>('/api/model-runs', fetchJson, { refreshInterval: 30_000 })
   const [stateCode, setStateCode] = useState('KA')
@@ -228,13 +267,13 @@ export default function KalaWorkspace() {
 
   const positionFormat = (value: number) => `${value.toFixed(2)}°`
 
-  return <section className="research-workspace" aria-label="KALA-CHAKRA research workspace">
+  return <section className="research-workspace" data-section={section} aria-label="KALA-CHAKRA research workspace">
     <div className="research-hero">
       <div className="research-hero-main">
         <div className="research-eyebrow"><span className="research-kicker-dot"/> KALA-CHAKRA · OPEN RESEARCH WORKSPACE</div>
         <h2>From historical signals<br/><em>to testable forecasts.</em></h2>
         <p>Join coastal weather, tides, crops and celestial histories; train an experimental spatio-temporal graph network; measure each input against a held-out period.</p>
-        <div className="research-hero-actions"><a className="research-primary-link" href="#data">Build a dataset <Upload size={14}/></a><a className="research-secondary-link" href="#pipeline">Review the model <ChevronDown size={14}/></a></div>
+        <div className="research-hero-actions"><a className="research-primary-link" href="/workspace/dataset-library">Build a dataset <Upload size={14}/></a><a className="research-secondary-link" href="/workspace/st-gnn-lab">Review the model <ChevronDown size={14}/></a></div>
       </div>
       <div className="research-hero-aside">
         <div className="shared-badge"><Globe2 size={15}/> SHARED WITH LINK HOLDERS</div>
@@ -252,9 +291,23 @@ export default function KalaWorkspace() {
       <button type="button" className="notice-dismiss" onClick={() => setNotice(null)} aria-label="Dismiss message">×</button>
     </div>}
 
+    {section === 'field-windows' && <section className="research-section field-planning-page">
+      <SectionTitle number="06" eyebrow="RULE-BASED FIELD SCREEN · NOT AN ADVISORY" title="Find a planning window" detail="Choose an evaluated rainfall run, crop and minimum daily rain to screen candidate dates." icon={CalendarDays}/>
+      <div className="field-planner-card">
+        <div className="field-planner-controls">
+          <label className="research-field"><span>EVALUATED RAINFALL RUN</span><select value={activeRun?.id ?? ''} onChange={(event) => setActiveRun(runs.find((run) => run.id === event.target.value) ?? null)} aria-label="Evaluated rainfall run"><option value="">Choose a saved run</option>{runs.filter((run) => run.targetColumn === 'precipitation_mm').map((run) => <option key={run.id} value={run.id}>{run.regionName} · {run.createdAt ? new Date(run.createdAt).toLocaleDateString() : run.metrics.testStart}</option>)}</select></label>
+          <label className="research-field"><span>CROP</span><select value={crop} onChange={(event) => setCrop(event.target.value)}><option>Paddy</option><option>Millet</option><option>Groundnut</option><option>Coconut</option><option>Custom crop</option></select></label>
+          <label className="research-field threshold-field"><span>MIN DAILY RAIN · MM</span><input type="number" min="0" max="50" step="1" value={cropThreshold} onChange={(event) => setCropThreshold(Number(event.target.value))}/></label>
+        </div>
+        <div className="field-window-result" aria-live="polite">{!activeRun ? <><span className="research-eyebrow">AWAITING MODEL RUN</span><b>{runs.some((run) => run.targetColumn === 'precipitation_mm') ? 'Select a rainfall run to screen dates.' : 'No evaluated rainfall runs yet.'}</b><small>Run a rainfall forecast in the ST-GNN lab, then return here to explore candidate windows.</small></> : sowingDate ? <><span className="research-eyebrow">FIRST MATCHING DATE</span><b>{sowingDate}</b><small>{crop} · predicted rainfall within the selected threshold band</small></> : <><span className="research-eyebrow">NO MATCH IN THIS HORIZON</span><b>Try another rainfall threshold.</b><small>No forecast day meets this screen for {crop}.</small></>}</div>
+        <p className="field-planner-caveat"><CircleHelp size={14}/> This screen is a model-based research aid, not agronomic advice or an auspicious-time recommendation.</p>
+      </div>
+    </section>}
+
     <section className="research-section" id="regions">
       <SectionTitle number="01" eyebrow="INDIA · COASTAL OBSERVATION NETWORK" title="Choose a coastal region" detail="State-resolved weather nodes seed the spatial graph. Select a monitoring location for imports and uploads." icon={MapPin}/>
       <StatePicker selected={stateCode} onSelect={setState}/>
+      <CoastalTelemetryPlot state={state} selectedStation={selectedStation.name} onSelect={setStation}/>
       <div className="state-detail-strip">
         <div className="state-coast-mark"><Waves size={19}/></div>
         <div><b>{state.name}</b><span>{state.coast} · {state.nodes.length} listed observation nodes</span></div>

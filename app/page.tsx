@@ -1,8 +1,8 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import Image from 'next/image'
 import { Activity, ArrowDownRight, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleHelp, CloudRain, Compass, Crosshair, Database, Droplets, FlaskConical, Globe2, Layers3, LocateFixed, MapPin, Menu, Moon, Orbit, Radio, RefreshCw, Satellite, Search, Settings2, ShieldAlert, Sun, Waves, Wind, X } from 'lucide-react'
-import KalaWorkspace from '@/components/kala-workspace'
 
 const cities = [
   { name: 'Mangaluru', district: 'Dakshina Kannada', lat: '12.91° N', lon: '74.86° E', rain: 184, temp: 28, humidity: 82, tide: 2.4, risk: 'Elevated', note: 'Coastal surge watch' },
@@ -130,12 +130,12 @@ export default function Page() {
       <div className="workspace-label">RESEARCH SEQUENCE <span>05</span></div>
       <nav className="side-nav" aria-label="Main navigation">
         <a className="nav-item selected" href="#overview"><Activity size={16}/> Overview <span className="nav-indicator"/></a>
-        <a className="nav-item" href="#regions"><MapPin size={16}/> Coastal states</a>
-        <a className="nav-item" href="#data"><Database size={16}/> Dataset library</a>
-        <a className="nav-item" href="#celestial-live"><Orbit size={16}/> JPL positions</a>
-        <a className="nav-item" href="#pipeline"><FlaskConical size={16}/> ST-GNN lab</a>
-        <a className="nav-item" href="#forecast-chart"><Waves size={16}/> Forecasts</a>
-        <a className="nav-item" href="#sowing-windows"><CalendarDays size={16}/> Field windows</a>
+        <a className="nav-item" href="/workspace/coastal-states"><MapPin size={16}/> Coastal states</a>
+        <a className="nav-item" href="/workspace/dataset-library"><Database size={16}/> Dataset library</a>
+        <a className="nav-item" href="/workspace/jpl-positions"><Orbit size={16}/> JPL positions</a>
+        <a className="nav-item" href="/workspace/st-gnn-lab"><FlaskConical size={16}/> ST-GNN lab</a>
+        <a className="nav-item" href="/workspace/forecasts"><Waves size={16}/> Forecasts</a>
+        <a className="nav-item" href="/workspace/field-windows"><CalendarDays size={16}/> Field windows</a>
       </nav>
       <div className="sidebar-bottom">
         <div className="sync-card"><div className="sync-icon"><Satellite size={16}/></div><div><b>WORKSPACE MODE</b><span><i className="live-dot"/> Shared by link</span></div><ChevronDown size={13}/></div>
@@ -147,9 +147,20 @@ export default function Page() {
       <header className="topbar"><div className="topbar-left"><button className="mobile-menu" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><Menu size={19}/></button><span className="breadcrumb">KALA-CHAKRA <span>/</span> <b>Shared research workspace</b></span><span className="env-tag"><i/> PROTOTYPE</span></div><div className="topbar-right"><div className="clock"><span className="live-dot"/> RESEARCH WORKSPACE <b>SHARED</b></div><button className="icon-button" title="Search"><Search size={16}/></button><button className="icon-button alert-icon" title="Notifications" onClick={() => setShowNotice(!showNotice)}><Bell size={16}/><i/></button><div className="top-avatar">KS</div></div></header>
       {showNotice && <div className="notice-pop"><b>Regional watch</b><p>Illustrative coastal advisory active for {selected.name}. Forecasts are demo telemetry.</p><button onClick={() => setShowNotice(false)}>Dismiss</button></div>}
       <div className="content-wrap">
-        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/> INDIAN COASTAL OBSERVATORY <span className="eyebrow-line"/></div><h1>Earth, in <em>rhythm.</em></h1><p>Connect environmental histories and test the signals behind regional forecasts.</p></div><div className="heading-actions"><button className="outline-button" onClick={updateTime}><RefreshCw size={14}/> Refresh signals</button><button className="period-button"><CalendarDays size={14}/> Jun 2026 <ChevronDown size={13}/></button></div></div>
+        <section className="editorial-hero" aria-labelledby="editorial-hero-title">
+          <div className="editorial-copy"><span className="editorial-kicker">FIELD NOTES · COASTAL OBSERVATORY / 01</span><h2 id="editorial-hero-title">Earth, in <em>rhythm.</em></h2><p>Read the coast through weather, tides, and living seasons. A shared studio for observing patterns and testing ideas.</p><a href="/workspace/coastal-states" className="editorial-link">Explore the coast <span aria-hidden="true">↗</span></a></div>
+          <div className="editorial-art"><Image src="/golden-pear-study.png" alt="A luminous golden pear floating above a blue tidal pool in a classical still-life painting" width={1200} height={720} priority/><span className="art-caption">STUDY 01 <i/> THE LIVING COAST</span></div>
+        </section>
+        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/> INDIAN COASTAL OBSERVATORY <span className="eyebrow-line"/></div><h1>Research <em>overview.</em></h1><p>Connect environmental histories and test the signals behind regional forecasts.</p></div><div className="heading-actions"><button className="outline-button" onClick={updateTime}><RefreshCw size={14}/> Refresh signals</button><button className="period-button"><CalendarDays size={14}/> Jun 2026 <ChevronDown size={13}/></button></div></div>
         <div className="data-banner"><div className="banner-icon"><CircleHelp size={15}/></div><span><b>Overview cards are illustrative sample values.</b> Use the research workspace below for NASA POWER observations, live JPL Horizons positions, uploaded histories and evaluated model runs. Forecasts are not official warnings.</span><button onClick={() => setShowNotice(!showNotice)} aria-label="Dismiss note"><X size={14}/></button></div>
-        <KalaWorkspace />
+        <div className="overview-jump-grid" aria-label="Research workspace sections">
+          <a href="/workspace/coastal-states"><MapPin size={16}/><span><b>Coastal states</b><small>Browse regions and monitoring stations</small></span><span aria-hidden="true">↗</span></a>
+          <a href="/workspace/dataset-library"><Database size={16}/><span><b>Dataset library</b><small>Import and curate observations</small></span><span aria-hidden="true">↗</span></a>
+          <a href="/workspace/jpl-positions"><Orbit size={16}/><span><b>JPL positions</b><small>Query live planetary ephemerides</small></span><span aria-hidden="true">↗</span></a>
+          <a href="/workspace/st-gnn-lab"><FlaskConical size={16}/><span><b>ST-GNN lab</b><small>Configure and evaluate experiments</small></span><span aria-hidden="true">↗</span></a>
+          <a href="/workspace/forecasts"><Waves size={16}/><span><b>Forecasts</b><small>Inspect holdout results and uncertainty</small></span><span aria-hidden="true">↗</span></a>
+          <a href="/workspace/field-windows"><CalendarDays size={16}/><span><b>Field windows</b><small>Screen model rainfall windows</small></span><span aria-hidden="true">↗</span></a>
+        </div>
         <div className="metrics-grid">
           <Card className="metric-card"><div className="metric-top"><span>MONSOON RAINFALL</span><div className="metric-icon cyan"><CloudRain size={15}/></div></div><div className="metric-number">{selected.rain}<small> mm</small></div><div className="metric-foot"><span className="positive"><ArrowUpRight size={13}/> 12.8%</span><span>vs seasonal avg.</span><Sparkline color="#00e5ed"/></div></Card>
           <Card className="metric-card"><div className="metric-top"><span>COASTAL SEA TEMP.</span><div className="metric-icon blue"><Waves size={15}/></div></div><div className="metric-number">27.4<small> °C</small></div><div className="metric-foot"><span className="negative"><ArrowDownRight size={13}/> 0.6°</span><span>weekly variance</span><Sparkline color="#78adff" values={chartValues.map((v,i)=>100-v*.65)}/></div></Card>
