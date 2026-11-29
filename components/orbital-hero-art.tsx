@@ -17,16 +17,21 @@ const planetFacts: Record<string, string> = {
 
 export default function OrbitalHeroArt() {
   const [selectedPlanet, setSelectedPlanet] = useState<string | null>(null)
+  const activePlanet = selectedPlanet ?? 'Earth'
 
   return (
-    <div className="orbital-hero-stage" aria-label="Interactive illustration of the solar system">
-      <div className="orbital-css-fallback">
-        <div className="orbital-css-stars" aria-hidden="true" />
+    <div className="orbital-hero-stage" role="group" aria-label="Interactive solar system explorer">
+      <div className="orbital-css-fallback" aria-hidden="true">
+        <div className="orbital-css-stars" />
         <div className="orbital-css-system">
-          <span className="solar-core" aria-hidden="true" />
+          <span className="solar-core" />
           {planets.map((planet, index) => <span key={planet} className={`orbit-plane orbit-plane-${planet.toLowerCase()}`} style={{ '--orbit-width': `${19 + index * 9.5}%`, '--orbit-height': `${15 + index * 7.5}%`, '--orbit-duration': `${19 + index * 5}s`, '--orbit-delay': `${-((19 + index * 5) * index / 8)}s`, '--planet-color': planetColors[index] } as CSSProperties}>
-            <span className="orbit-spinner"><button className={`fallback-planet fallback-planet-${planet.toLowerCase()}`} type="button" aria-label={`Learn about ${planet}`} aria-pressed={selectedPlanet === planet} onClick={() => setSelectedPlanet(selectedPlanet === planet ? null : planet)} /></span>
+            <span className="orbit-spinner"><span className={`fallback-planet fallback-planet-${planet.toLowerCase()}`} /></span>
           </span>)}
+          <span className={`hero-planet hero-planet-${activePlanet.toLowerCase()}`} />
+          <span className="hero-planet-ring hero-planet-ring-one" />
+          <span className="hero-planet-ring hero-planet-ring-two" />
+          <span className="hero-planet-lensing" />
         </div>
       </div>
       <div className="orbital-planet-picker" role="group" aria-label="Choose a planet to learn about it">
