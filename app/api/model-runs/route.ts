@@ -156,7 +156,7 @@ async function fitNetwork(features: number[][], targets: number[], split: number
   model.compile({ optimizer: tf.train.adam(0.01), loss: 'meanSquaredError' })
   const xTensor = tf.tensor2d(normalizedX.rows.slice(0, split))
   const yTensor = tf.tensor2d(normalizedY.slice(0, split))
-  await model.fit(xTensor, yTensor, { epochs: 24, batchSize: Math.min(32, split), shuffle: false, verbose: 0 })
+  await model.fit(xTensor, yTensor, { epochs: 12, batchSize: Math.min(256, split), shuffle: false, verbose: 0 })
   xTensor.dispose()
   yTensor.dispose()
   const allTensor = tf.tensor2d(normalizedX.rows)
@@ -344,7 +344,7 @@ export async function POST(request: NextRequest) {
     const forecastWithBand = forecast.map((point) => ({ ...point, lower: Number((targetColumn === 'precipitation_mm' ? Math.max(0, point.value - spread) : point.value - spread).toFixed(3)), upper: Number((point.value + spread).toFixed(3)), value: Number(point.value.toFixed(3)) }))
     const metrics = { mae: Number(mae.toFixed(3)), mse: Number(mse.toFixed(3)), rmse: Number(rmse.toFixed(3)), r2: Number(r2.toFixed(4)), nse: Number(r2.toFixed(4)), correlation: Number(correlation.toFixed(4)), holdoutSamples: testActual.length, testStart, testEnd: allSamples[allSamples.length - 1].date, trainingSamples: split, stations: byLocation.size, graphEdges: [...graph.values()].reduce((sum, edges) => sum + edges.length, 0), targetMean: Number(actualMean.toFixed(3)) }
     const runId = randomUUID()
-    const modelConfig = { architecture: 'Spatial neighbor aggregation + 7-day temporal lags + Dense(32)-Dense(16)-linear neural network', optimizer: 'Adam', epochs: 24, split: 'chronological 80/20 holdout', forecastDays, includeCelestial, celestialFeatures: includeCelestial ? celestialKeys : [], forecastDrivers: 'Future temperature, humidity, tide and soil values are held at the last uploaded observation; planetary vectors are queried from NASA JPL Horizons when the historical run includes celestial features.', dataFrequency: 'daily; repeated same-day tides are aggregated by daily maximum' }
+    const modelConfig = { architecture: 'Spatial neighbor aggregation + 7-day temporal lags + Dense(32)-Dense(16)-linear neural network', optimizer: 'Adam', epochs: 12, batchSize: 256, split: 'chronological 80/20 holdout', forecastDays, includeCelestial, celestialFeatures: includeCelestial ? celestialKeys : [], forecastDrivers: 'Future temperature, humidity, tide and soil values are held at the last uploaded observation; planetary vectors are queried from NASA JPL Horizons when the historical run includes celestial features.', dataFrequency: 'daily; repeated same-day tides are aggregated by daily maximum' }
     await db.insert(kalaModelRuns).values({ id: runId, workspaceId: SHARED_WORKSPACE_ID, userId: SHARED_USER_ID, stateCode: state.code, regionName: String(body.regionName ?? state.name).slice(0, 100), targetColumn, datasetIds: datasets.map((dataset) => dataset.id), metrics, ablation, forecast: forecastWithBand, modelConfig })
     return NextResponse.json({ run: { id: runId, stateCode: state.code, regionName: String(body.regionName ?? state.name), targetColumn, metrics, ablation, forecast: forecastWithBand, modelConfig, featureNames: activeFeatureNames, dataEnd: latestDate, positions: Object.fromEntries(positions), sourceDatasets: datasets.map((dataset) => dataset.name) } }, { status: 201 })
   } catch (error) {

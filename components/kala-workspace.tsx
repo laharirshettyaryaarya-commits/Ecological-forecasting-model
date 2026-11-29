@@ -1,7 +1,8 @@
 'use client'
 
-import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import useSWR from 'swr'
+import Link from 'next/link'
 import { Area, CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts'
 import { AlertTriangle, ArrowDownToLine, Atom, CalendarDays, Check, ChevronDown, CircleHelp, CloudDownload, Database, FileText, FlaskConical, Globe2, LoaderCircle, MapPin, Network, Orbit, Play, RefreshCw, Satellite, Trash2, Upload, Waves } from 'lucide-react'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
@@ -156,13 +157,16 @@ function SectionTitle({ number, eyebrow, title, detail, icon: Icon }: { number: 
 export type WorkspaceSection = 'overview' | 'regions' | 'data' | 'ephemeris' | 'pipeline' | 'forecasts' | 'field-windows'
 
 export default function KalaWorkspace({ section = 'overview' }: { section?: WorkspaceSection }) {
-  const { data: datasetResponse, error: datasetError, mutate: refreshDatasets } = useSWR<{ datasets: Dataset[] }>('/api/datasets', fetchJson, { refreshInterval: 30_000 })
-  const { data: runResponse, error: runError, mutate: refreshRuns } = useSWR<{ runs: ModelRun[] }>('/api/model-runs', fetchJson, { refreshInterval: 30_000 })
+  const needsDatasets = section === 'overview' || section === 'data' || section === 'pipeline'
+  const needsRuns = section === 'overview' || section === 'regions' || section === 'pipeline' || section === 'forecasts' || section === 'field-windows'
+  const { data: datasetResponse, error: datasetError, mutate: refreshDatasets } = useSWR<{ datasets: Dataset[] }>(needsDatasets ? '/api/datasets' : null, fetchJson, { refreshInterval: 30_000 })
+  const { data: runResponse, error: runError, mutate: refreshRuns } = useSWR<{ runs: ModelRun[] }>(needsRuns ? '/api/model-runs' : null, fetchJson, { refreshInterval: 30_000 })
   const [stateCode, setStateCode] = useState('KA')
   const [station, setStation] = useState('Mangaluru')
   const [category, setCategory] = useState('weather')
   const [file, setFile] = useState<File | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const selectionInitialized = useRef(false)
   const [target, setTarget] = useState('precipitation_mm')
   const [forecastDays, setForecastDays] = useState(7)
   const [includeCelestial, setIncludeCelestial] = useState(true)
@@ -179,7 +183,16 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
   const selectedStation = state.nodes.find((node) => node.name === station) ?? state.nodes[0]
   const datasets = datasetResponse?.datasets ?? []
   const runs = runResponse?.runs ?? []
-  const selectedDatasets = datasets.filter((dataset) => selectedIds.includes(dataset.id))
+  const selectedDatasets = datasets.filter((dataset) => selectedIds.includes(dataset.id) && dataset.stateCode === stateCode && dataset.columns.includes(target))
+  useEffect(() => {
+    if (!datasetResponse || selectionInitialized.current) return
+    selectionInitialized.current = true
+    const candidates = datasets.filter((dataset) => dataset.columns.includes(target))
+    const initialState = candidates.find((dataset) => dataset.stateCode === stateCode)?.stateCode ?? candidates[0]?.stateCode
+    if (!initialState) return
+    setStateCode(initialState)
+    setSelectedIds(candidates.filter((dataset) => dataset.stateCode === initialState).slice(0, 10).map((dataset) => dataset.id))
+  }, [datasetResponse, datasets, stateCode, target])
   const sowingDate = useMemo(() => activeRun?.targetColumn === 'precipitation_mm'
     ? activeRun.forecast.find((point) => point.value >= cropThreshold && point.value <= 50)?.date ?? null
     : null, [activeRun, cropThreshold])
@@ -226,6 +239,7 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
   function setState(nextState: CoastalState) {
     setStateCode(nextState.code)
     setStation(nextState.nodes[0]?.name ?? '')
+    setSelectedIds((current) => current.filter((id) => datasets.some((dataset) => dataset.id === id && dataset.stateCode === nextState.code && dataset.columns.includes(target))))
     setNotice(null)
   }
 
@@ -310,8 +324,8 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
   }
 
   async function trainModel() {
-    if (!selectedIds.length) {
-      setNotice({ kind: 'error', text: 'Select at least one dataset before training.' })
+    if (!selectedDatasets.length) {
+      setNotice({ kind: 'error', text: `Select at least one ${targetLabel(target).toLowerCase()} dataset for ${state.name} in the dataset library.` })
       return
     }
     setPending('train')
@@ -353,12 +367,12 @@ const rightAscensionFormat = (degrees: number) => {
 }
 
   return <section className="research-workspace" data-section={section} aria-label="KALA-CHAKRA research workspace">
-    <div className="research-hero">
+    {section === 'overview' && <div className="research-hero">
       <div className="research-hero-main">
         <div className="research-eyebrow"><span className="research-kicker-dot"/> KALA-CHAKRA · OPEN RESEARCH WORKSPACE</div>
         <h2>From historical signals<br/><em>to testable forecasts.</em></h2>
         <p>Join coastal weather, tides, crops and celestial histories; train an experimental spatio-temporal graph network; measure each input against a held-out period.</p>
-        <div className="research-hero-actions"><a className="research-primary-link" href="/workspace/dataset-library">Build a dataset <Upload size={14}/></a><a className="research-secondary-link" href="/workspace/st-gnn-lab">Review the model <ChevronDown size={14}/></a></div>
+        <div className="research-hero-actions"><Link className="research-primary-link" href="/workspace/dataset-library">Build a dataset <Upload size={14}/></Link><Link className="research-secondary-link" href="/workspace/st-gnn-lab">Review the model <ChevronDown size={14}/></Link></div>
       </div>
       <div className="research-hero-aside">
         <div className="shared-badge"><Globe2 size={15}/> SHARED WITH LINK HOLDERS</div>
@@ -368,7 +382,7 @@ const rightAscensionFormat = (degrees: number) => {
         <p>Uploads and experiment results are visible to everyone with this app link. Do not upload personal, confidential, or identifying data.</p>
       </div>
       <div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-star star-one"/><div className="hero-star star-two"/>
-    </div>
+    </div>}
 
     {notice && <div className={`research-notice research-notice-${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
       {notice.kind === 'error' ? <AlertTriangle size={15}/> : notice.kind === 'success' ? <Check size={15}/> : <LoaderCircle size={15} className={pending ? 'spin' : ''}/>}
@@ -389,7 +403,7 @@ const rightAscensionFormat = (degrees: number) => {
       </div>
     </section>}
 
-    <section className="research-section" id="regions">
+    {section === 'regions' && <section className="research-section" id="regions">
       <SectionTitle number="01" eyebrow="INDIA · COASTAL OBSERVATION NETWORK" title="Explore India’s state signals" detail="Use the state map to inspect model coverage, rainfall and tide runs, and the observations still needed for other hazards." icon={MapPin}/>
       <IndiaRiskExplorer runs={runs} selectedStateCode={stateCode} onSelectState={selectMapState}/>
       <StatePicker selected={stateCode} onSelect={setState}/>
@@ -403,9 +417,9 @@ const rightAscensionFormat = (degrees: number) => {
         <div className="coordinate-pair"><small>{selectedStation.latitude.toFixed(4)}° N</small><small>{selectedStation.longitude.toFixed(4)}° E</small></div>
       </div>
       <div className="network-note"><Network size={14}/><span>Graph edges connect stations within a <b>450 km great-circle radius</b>; latitude/longitude in each CSV overrides the catalog point.</span><a href="https://power.larc.nasa.gov/" target="_blank" rel="noreferrer">NASA POWER ↗</a></div>
-    </section>
+    </section>}
 
-    <section className="research-section" id="data">
+    {section === 'data' && <section className="research-section" id="data">
       <SectionTitle number="02" eyebrow="INGEST · VALIDATE · CATALOG" title="Bring the evidence together" detail="Import long-run weather observations or upload dated CSV files from tide gauges, crop records and JPL ephemerides." icon={Database}/>
       <div className="data-source-grid">
         <article className="source-card source-card-primary">
@@ -443,9 +457,9 @@ const rightAscensionFormat = (degrees: number) => {
         </tr>)}
       </tbody></table></div> : <div className="empty-datasets"><div className="empty-orbit"><Database size={21}/></div><div><b>{datasetError ? 'Dataset registry unavailable' : 'Your shared catalog is ready'}</b><p>{datasetError ? 'Reconnect the project services to load the catalog.' : 'Import NASA POWER observations or upload a CSV to begin a real experiment.'}</p></div></div>}
       {datasets.length > 0 && <div className="selection-note"><Check size={13}/>{selectedDatasets.length} selected for the next model run <span>·</span> Selection is shared only in this browser session</div>}
-    </section>
+    </section>}
 
-    <section className="research-section" id="celestial-live">
+    {section === 'ephemeris' && <section className="research-section" id="celestial-live">
       <SectionTitle number="03" eyebrow="POSITION SOURCE · NASA JPL HORIZONS" title="Query the sky, not a mock" detail="Fetch Earth-centered planetary positions, sky coordinates, and one-day apparent motion from NASA JPL Horizons." icon={Orbit}/>
       <div className="ephemeris-panel">
         <div className="ephemeris-controls"><div className="ephemeris-source"><div className="source-icon source-icon-gold"><Satellite size={17}/></div><div><b>JPL Horizons API</b><span>Live positions · geometric vectors · Earth-centered</span></div></div><label className="research-field ephemeris-date"><span>UTC CALENDAR DATE</span><input type="date" value={ephemerisDate} onChange={(event) => setEphemerisDate(event.target.value)}/></label><button className="research-button" type="button" onClick={queryEphemeris} disabled={pending !== null}>{pending === 'ephemeris' ? <LoaderCircle size={14} className="spin"/> : <Satellite size={14}/>} Fetch positions</button></div>
@@ -479,9 +493,9 @@ const rightAscensionFormat = (degrees: number) => {
           <p className="ephemeris-caveat">{ephemeris.reference} Rahu/Ketu are derived mean lunar nodes, not physical planets. Coordinates shown are not sidereal; no ayanāṃśa correction is applied. NASA image-library thumbnails are visual references only and never training inputs.</p>
         </> : <div className="ephemeris-empty"><Atom size={18}/><span>Positions will appear here from the live JPL Horizons response. The network call runs on the server.</span></div>}
       </div>
-    </section>
+    </section>}
 
-    <section className="research-section" id="pipeline">
+    {section === 'pipeline' && <section className="research-section" id="pipeline">
       <SectionTitle number="04" eyebrow="TRAIN · VALIDATE · ABLATE" title="Run a controlled experiment" detail="Spatial aggregation and lag features feed a neural network; the final 20% of dates remain out of training for chronological validation." icon={FlaskConical}/>
       <div className="model-experiment-grid">
         <div className="model-config-card">
@@ -503,9 +517,9 @@ const rightAscensionFormat = (degrees: number) => {
           <div className="graph-equation"><code>hᵢ(t) = f( yᵢ[t−1,−3,−7], meanⱼ∈N(i) yⱼ[t−1], season(t), xᵢ(t−1) )</code></div>
         </div>
       </div>
-    </section>
+    </section>}
 
-    <section className="research-section" id="forecast-chart">
+    {section === 'forecasts' && <section className="research-section" id="forecast-chart">
       <SectionTitle number="05" eyebrow="OUT-OF-SAMPLE RESULTS · NOT AN ADVISORY" title="Forecasts with their uncertainty" detail="Model predictions are compared with unseen historical observations. Use independent operational forecasts for decisions." icon={Waves}/>
       <HourlyWeatherForecast/>
       {activeRun ? <div className="results-panel">
@@ -529,13 +543,13 @@ const rightAscensionFormat = (degrees: number) => {
         <div className="forecast-conditions"><CircleHelp size={14}/><span>{activeRun.modelConfig.forecastDrivers} The uncertainty band is a heuristic, not a calibrated prediction interval.</span></div>
         <div className="sowing-planner" id="sowing-windows"><div className="sowing-copy"><span className="research-eyebrow">RULE-BASED FIELD SCREEN · NOT A MUHURTA CLAIM</span><h3>Field planning window</h3><p>Choose a local crop and minimum predicted daily rain; screening is an editable research threshold, not agronomic advice.</p></div><div className="sowing-controls"><label className="research-field"><span>CROP</span><select value={crop} onChange={(event) => setCrop(event.target.value)}><option>Paddy</option><option>Millet</option><option>Groundnut</option><option>Coconut</option><option>Custom crop</option></select></label><label className="research-field threshold-field"><span>MIN DAILY RAIN · MM</span><input type="number" min="0" max="50" step="1" value={cropThreshold} onChange={(event) => setCropThreshold(Number(event.target.value))}/></label><div className="sowing-window-result">{activeRun.targetColumn !== 'precipitation_mm' ? <span>Run a rainfall model to screen dates.</span> : sowingDate ? <><b>{sowingDate}</b><small>{crop} · first day in threshold band</small></> : <span>No forecast day in the selected range meets this threshold.</span>}</div></div></div>
       </div> : <div className="empty-forecast"><div className="empty-chart-icon"><Waves size={20}/></div><div><b>Waiting for the first evaluated run</b><p>Choose one or more datasets above and run the training workflow. The chart will only display model output after a chronological holdout is scored.</p></div></div>}
-    </section>
+    </section>}
 
-    <section className="research-section history-section" aria-labelledby="history-heading">
+    {(section === 'pipeline' || section === 'forecasts') && <section className="research-section history-section" aria-labelledby="history-heading">
       <div className="dataset-list-header"><div><span className="research-eyebrow">REPRODUCIBILITY</span><h3 id="history-heading">Shared run history</h3></div><button type="button" className="text-button" onClick={() => refreshRuns()}><RefreshCw size={13}/> Refresh</button></div>
       {runs.length ? <div className="run-history-list">{runs.map((run) => <button type="button" className={`run-history-row ${activeRun?.id === run.id ? 'run-history-active' : ''}`} key={run.id} onClick={() => setActiveRun(run)}><span className="run-history-dot"/><span className="run-history-name"><b>{run.regionName} · {targetLabel(run.targetColumn)}</b><small>{run.metrics.testStart}–{run.metrics.testEnd} · {run.metrics.holdoutSamples} holdout rows</small></span><span className="run-history-rmse">RMSE <b>{run.metrics.rmse}</b></span><span className="run-history-date">{run.createdAt ? new Date(run.createdAt).toLocaleDateString() : 'Saved'}</span></button>)}</div> : <p className="history-empty">Model configurations and results are saved to Neon after the first successful run.</p>}
       <div className="shared-research-note"><Globe2 size={14}/><span>Shared workspace mode: visitors can see, upload, download and remove every dataset and view every model run. Private file storage protects the provider URLs; this public app intentionally streams files to link holders.</span></div>
-    </section>
+    </section>}
 
     <div className="science-footer"><span><Orbit size={14}/> KALA-CHAKRA · EXPERIMENTAL CLIMATE RESEARCH</span><span>Planetary timing is a hypothesis, not an established climate forcing. Ablation is a test, not proof of causality.</span><a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noreferrer">JPL Horizons ↗</a></div>
   </section>
