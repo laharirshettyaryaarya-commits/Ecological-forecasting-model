@@ -26,7 +26,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
   return <div className="section-label">{children}</div>
 }
 function Sparkline({ color, values = chartValues }: { color: string; values?: number[] }) {
-  const points = values.map((v, i) => `${i * (100 / (values.length - 1))},${100 - v}`).join(' ')
+  const points = values.map((v, i) => `${(i * (100 / (values.length - 1))).toFixed(2)},${(100 - v).toFixed(2)}`).join(' ')
   return <svg className="sparkline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points={points} fill="none" stroke={color} strokeWidth="2.5" vectorEffect="non-scaling-stroke" /></svg>
 }
 function Astrolabe({ day }: { day: number }) {
