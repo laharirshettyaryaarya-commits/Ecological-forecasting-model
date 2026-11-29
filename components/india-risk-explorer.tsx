@@ -158,7 +158,9 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
   const [mapLoaded, setMapLoaded] = useState(false)
   const [mapError, setMapError] = useState(false)
 
-  onSelectStateRef.current = onSelectState
+  useEffect(() => {
+    onSelectStateRef.current = onSelectState
+  }, [onSelectState])
 
   const selectedArea = useMemo(() => areaFromFeatureName(selectedAreaName) ?? INDIA_ADMIN_AREAS[15], [selectedAreaName])
   const selectedCoastalState = coastalStateForArea(selectedArea)
@@ -167,14 +169,18 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
     ? latestRun(runs, selectedCoastalState.code, selectedLayer.targetColumn)
     : undefined
   const selectedPeak = peakForecast(selectedRun)
-  const regionalSignals = useMemo(() => selectedLayer.targetColumn ? COASTAL_STATES.flatMap((state) => {
-    const peak = peakForecast(latestRun(runs, state.code, selectedLayer.targetColumn!))
+  const selectedTargetColumn = selectedLayer.targetColumn
+  const regionalSignals = selectedTargetColumn ? COASTAL_STATES.flatMap((state) => {
+    const peak = peakForecast(latestRun(runs, state.code, selectedTargetColumn))
     return peak && Number.isFinite(peak.value) ? [{ state, peak }] : []
-  }).sort((a, b) => b.peak.value - a.peak.value).slice(0, 3) : [], [runs, selectedLayer])
+  }).sort((a, b) => b.peak.value - a.peak.value).slice(0, 3) : []
 
   useEffect(() => {
     const area = areaForStateCode(selectedStateCode)
-    if (area) setSelectedAreaName(area.featureName)
+    if (!area) return
+    // Keep this local map selection synchronized with state changes from the parent workspace.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelectedAreaName(area.featureName)
   }, [selectedStateCode])
 
   useEffect(() => {
@@ -276,14 +282,46 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
       currentMap?.remove()
       mapRef.current = null
     }
+    // The map instance is created once; the data and selected-state styles are synchronized after load below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapLoaded) return
     map.setPaintProperty('state-fill', 'fill-color', fillExpression(runs, selectedLayer))
+  }, [runs, selectedLayer, mapLoaded])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapLoaded) return
     map.setFilter('selected-state-outline', ['==', ['get', 'STNAME'], selectedAreaName] as FilterSpecification)
-  }, [runs, selectedLayer, selectedAreaName, mapLoaded])
+    map.once('idle', () => {
+      const features = map.querySourceFeatures('india-states', {
+        sourceLayer: 'LGD_States',
+        filter: ['==', ['get', 'STNAME'], selectedAreaName],
+      })
+      const coordinates: Array<[number, number]> = []
+      const collectCoordinates = (value: unknown) => {
+        if (!Array.isArray(value)) return
+        if (typeof value[0] === 'number' && typeof value[1] === 'number') {
+          coordinates.push([value[0], value[1]])
+          return
+        }
+        value.forEach(collectCoordinates)
+      }
+      features.forEach((feature) => {
+        collectCoordinates((feature.geometry as unknown as { coordinates: unknown }).coordinates)
+      })
+      if (!coordinates.length) return
+      const longitudes = coordinates.map(([longitude]) => longitude)
+      const latitudes = coordinates.map(([, latitude]) => latitude)
+      map.fitBounds(
+        [[Math.min(...longitudes), Math.min(...latitudes)], [Math.max(...longitudes), Math.max(...latitudes)]],
+        { padding: 48, maxZoom: 5.4, duration: 500 },
+      )
+    })
+  }, [selectedAreaName, mapLoaded])
 
   function selectArea(featureName: string) {
     const area = areaFromFeatureName(featureName)

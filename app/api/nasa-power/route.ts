@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { saveDataset } from '@/lib/kala/data-store'
-import { getNode, getState } from '@/lib/kala/regions'
+import { getState } from '@/lib/kala/regions'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
       ...dates.map((date) => `${date},${node.name},${node.latitude},${node.longitude},${parameters.PRECTOTCORR[date]},${parameters.T2M[date]},${parameters.RH2M[date]},NASA POWER`),
     ].join('\n')
     const dataset = await saveDataset({
-      name: `NASA-POWER-${node.name}-daily.csv`, category: 'weather', stateCode: state.code, regionName: node.name, csv,
+      name: `NASA-POWER-${node.name}-daily.csv`, category: 'weather', stateCode: state.code, regionName: node.name, csv, replaceExisting: true,
     })
     return NextResponse.json({ dataset, source: 'NASA POWER Daily Point API', rowCount: dates.length })
   } catch (error) {

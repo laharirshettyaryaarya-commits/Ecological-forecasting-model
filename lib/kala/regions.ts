@@ -11,12 +11,9 @@ export const COASTAL_STATES: CoastalState[] = [
   { code: 'AP', name: 'Andhra Pradesh', coast: 'Bay of Bengal', nodes: [{ name: 'Visakhapatnam', district: 'Visakhapatnam', latitude: 17.6868, longitude: 83.2185, kind: 'coastal' }, { name: 'Kakinada', district: 'Kakinada', latitude: 16.9891, longitude: 82.2475, kind: 'coastal' }, { name: 'Nellore', district: 'SPSR Nellore', latitude: 14.4426, longitude: 79.9865, kind: 'coastal' }] },
   { code: 'OD', name: 'Odisha', coast: 'Bay of Bengal', nodes: [{ name: 'Puri', district: 'Puri', latitude: 19.8135, longitude: 85.8312, kind: 'coastal' }, { name: 'Paradip', district: 'Jagatsinghpur', latitude: 20.3167, longitude: 86.6167, kind: 'coastal' }] },
   { code: 'WB', name: 'West Bengal', coast: 'Bay of Bengal', nodes: [{ name: 'Digha', district: 'Purba Medinipur', latitude: 21.6266, longitude: 87.5074, kind: 'coastal' }, { name: 'Kolkata', district: 'Kolkata', latitude: 22.5726, longitude: 88.3639, kind: 'coastal' }] },
-]
-
-export const COASTAL_UTS = [
-  { name: 'Andaman & Nicobar Islands', coast: 'Bay of Bengal', node: { name: 'Port Blair', district: 'South Andaman', latitude: 11.6234, longitude: 92.7265, kind: 'coastal' as const } },
-  { name: 'Lakshadweep', coast: 'Arabian Sea', node: { name: 'Kavaratti', district: 'Lakshadweep', latitude: 10.5667, longitude: 72.6417, kind: 'coastal' as const } },
-  { name: 'Puducherry', coast: 'Bay of Bengal', node: { name: 'Puducherry', district: 'Puducherry', latitude: 11.9416, longitude: 79.8083, kind: 'coastal' as const } },
+  { code: 'AN', name: 'Andaman & Nicobar Islands', coast: 'Bay of Bengal', nodes: [{ name: 'Port Blair', district: 'South Andaman', latitude: 11.6234, longitude: 92.7265, kind: 'coastal' }] },
+  { code: 'LD', name: 'Lakshadweep', coast: 'Arabian Sea', nodes: [{ name: 'Kavaratti', district: 'Lakshadweep', latitude: 10.5667, longitude: 72.6417, kind: 'coastal' }] },
+  { code: 'PY', name: 'Puducherry', coast: 'Bay of Bengal', nodes: [{ name: 'Puducherry', district: 'Puducherry', latitude: 11.9416, longitude: 79.8083, kind: 'coastal' }] },
 ]
 
 export const SHARED_WORKSPACE_ID = 'kala-chakra-shared'

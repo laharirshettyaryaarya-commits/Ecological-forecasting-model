@@ -15,9 +15,14 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
     const { id } = await context.params
     const dataset = await findDataset(id)
     if (!dataset) return NextResponse.json({ error: 'Dataset not found.' }, { status: 404 })
-    await del(dataset.blobPathname)
-    await db.delete(kalaDatasets).where(and(eq(kalaDatasets.id, id), eq(kalaDatasets.workspaceId, SHARED_WORKSPACE_ID), eq(kalaDatasets.userId, SHARED_USER_ID)))
-    return NextResponse.json({ deleted: true })
+    const [deleted] = await db.delete(kalaDatasets).where(and(
+      eq(kalaDatasets.id, id),
+      eq(kalaDatasets.workspaceId, SHARED_WORKSPACE_ID),
+      eq(kalaDatasets.userId, SHARED_USER_ID),
+    )).returning({ id: kalaDatasets.id })
+    if (!deleted) return NextResponse.json({ error: 'Dataset not found.' }, { status: 404 })
+    await del(dataset.blobPathname).catch(() => undefined)
+    return NextResponse.json({ deleted: true }, { headers: { 'Cache-Control': 'no-store, max-age=0' } })
   } catch {
     return NextResponse.json({ error: 'Dataset could not be deleted.' }, { status: 503 })
   }

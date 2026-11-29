@@ -5,6 +5,7 @@
   "packageManager": "pnpm@12.3.4",
   "scripts": {
     "dev": "next dev",
+    "lint": "eslint app components lib next.config.mjs",
     "build": "next build",
     "start": "next start"
   },
@@ -36,6 +37,8 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "eslint": "^10.16.0",
+    "eslint-config-next": "16.4.6",
     "postcss": "^8.5",
     "tailwindcss": "^4.3.3",
     "typescript": "5.7.3"

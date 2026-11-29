@@ -1,5 +1,6 @@
 'use client'
 
+import Image from 'next/image'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import useSWR from 'swr'
 import Link from 'next/link'
@@ -52,7 +53,7 @@ type EphemerisResponse = {
 type Notice = { kind: 'success' | 'error' | 'info'; text: string } | null
 
 async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url)
+  const response = await fetch(url, { cache: 'no-store' })
   const payload = await response.json()
   if (!response.ok) throw new Error(payload.error ?? 'Request failed.')
   return payload as T
@@ -73,6 +74,22 @@ function autoTargetFor(category: string, datasets: Dataset[]) {
       ? ['soil_moisture_pct', 'precipitation_mm', 'temperature_c']
       : ['precipitation_mm', 'tide_m', 'temperature_c', 'humidity_pct', 'sst_c', 'soil_moisture_pct']
   return preferred.find((target) => datasets.some((dataset) => dataset.columns.includes(target)))
+}
+
+function distanceKm(latitudeA: number, longitudeA: number, latitudeB: number, longitudeB: number) {
+  const radians = Math.PI / 180
+  const deltaLatitude = (latitudeB - latitudeA) * radians
+  const deltaLongitude = (longitudeB - longitudeA) * radians
+  const haversine = Math.sin(deltaLatitude / 2) ** 2
+    + Math.cos(latitudeA * radians) * Math.cos(latitudeB * radians) * Math.sin(deltaLongitude / 2) ** 2
+  return 6371 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(Math.max(0, 1 - haversine)))
+}
+
+function nearestCoastalStation(latitude: number, longitude: number) {
+  const stations = COASTAL_STATES.flatMap((region) => region.nodes
+    .filter((node) => node.kind === 'coastal')
+    .map((node) => ({ region, node, distance: distanceKm(latitude, longitude, node.latitude, node.longitude) })))
+  return stations.reduce((nearest, station) => station.distance < nearest.distance ? station : nearest)
 }
 
 const chartConfig = {
@@ -160,7 +177,11 @@ export type WorkspaceSection = 'overview' | 'regions' | 'data' | 'ephemeris' | '
 export default function KalaWorkspace({ section = 'overview' }: { section?: WorkspaceSection }) {
   const needsDatasets = section === 'overview' || section === 'data' || section === 'pipeline'
   const needsRuns = section === 'overview' || section === 'regions' || section === 'pipeline' || section === 'forecasts' || section === 'field-windows'
-  const { data: datasetResponse, error: datasetError, mutate: refreshDatasets } = useSWR<{ datasets: Dataset[] }>(needsDatasets ? '/api/datasets' : null, fetchJson, { refreshInterval: 30_000 })
+  const { data: datasetResponse, error: datasetError, isValidating: isSyncingDatasets, mutate: refreshDatasets } = useSWR<{ datasets: Dataset[] }>(needsDatasets ? '/api/datasets' : null, fetchJson, {
+    refreshInterval: 10_000,
+    revalidateOnFocus: true,
+    revalidateOnReconnect: true,
+  })
   const { data: runResponse, error: runError, mutate: refreshRuns } = useSWR<{ runs: ModelRun[] }>(needsRuns ? '/api/model-runs' : null, fetchJson, { refreshInterval: 30_000 })
   const [stateCode, setStateCode] = useState('KA')
   const [station, setStation] = useState('Mangaluru')
@@ -168,10 +189,11 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
   const [file, setFile] = useState<File | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const selectionInitialized = useRef(false)
+  const runSelectionInitialized = useRef(false)
   const [target, setTarget] = useState('precipitation_mm')
   const [forecastDays, setForecastDays] = useState(7)
   const [includeCelestial, setIncludeCelestial] = useState(true)
-  const [pending, setPending] = useState<'upload' | 'power' | 'train' | 'ephemeris' | null>(null)
+  const [pending, setPending] = useState<'upload' | 'power' | 'train' | 'ephemeris' | 'location' | null>(null)
   const [notice, setNotice] = useState<Notice>(null)
   const [activeRun, setActiveRun] = useState<ModelRun | null>(null)
   const [ephemerisDate, setEphemerisDate] = useState(() => new Date().toISOString().slice(0, 10))
@@ -182,8 +204,17 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
 
   const state = COASTAL_STATES.find((item) => item.code === stateCode) ?? COASTAL_STATES[3]
   const selectedStation = state.nodes.find((node) => node.name === station) ?? state.nodes[0]
-  const datasets = datasetResponse?.datasets ?? []
-  const runs = runResponse?.runs ?? []
+  const datasets = useMemo(() => datasetResponse?.datasets ?? [], [datasetResponse?.datasets])
+  const runs = useMemo(() => runResponse?.runs ?? [], [runResponse?.runs])
+  useEffect(() => {
+    if (section !== 'forecasts' || !runResponse || runSelectionInitialized.current) return
+    runSelectionInitialized.current = true
+    if (!runs[0]) return
+    // Show the newest persisted result when the forecasts panel is opened.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setActiveRun(runs[0])
+  }, [section, runResponse, runs])
+  const hasStationHistory = datasets.some((dataset) => dataset.name.startsWith('NASA-POWER-') && dataset.category === 'weather' && dataset.stateCode === stateCode && dataset.regionName === selectedStation.name)
   const selectedDatasets = datasets.filter((dataset) => selectedIds.includes(dataset.id) && dataset.stateCode === stateCode && dataset.columns.includes(target))
   useEffect(() => {
     if (!datasetResponse || selectionInitialized.current) return
@@ -191,6 +222,8 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
     const candidates = datasets.filter((dataset) => dataset.columns.includes(target))
     const initialState = candidates.find((dataset) => dataset.stateCode === stateCode)?.stateCode ?? candidates[0]?.stateCode
     if (!initialState) return
+    // Initialize selections after the asynchronous dataset response arrives.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setStateCode(initialState)
     setSelectedIds(candidates.filter((dataset) => dataset.stateCode === initialState).slice(0, 10).map((dataset) => dataset.id))
   }, [datasetResponse, datasets, stateCode, target])
@@ -296,6 +329,35 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
     }
   }
 
+  function useCurrentLocation() {
+    if (!navigator.geolocation) {
+      setNotice({ kind: 'error', text: 'Location access is not available in this browser. Choose a region and station manually.' })
+      return
+    }
+
+    setPending('location')
+    setNotice({ kind: 'info', text: 'Waiting for location permission to find the nearest listed coastal station…' })
+    navigator.geolocation.getCurrentPosition((position) => {
+      const nearest = nearestCoastalStation(position.coords.latitude, position.coords.longitude)
+      setPending(null)
+      if (nearest.distance > 1000) {
+        setNotice({ kind: 'error', text: 'Your location is more than 1,000 km from the cataloged coastal regions. Choose a region manually to use its NASA POWER station.' })
+        return
+      }
+      setState(nearest.region)
+      setStation(nearest.node.name)
+      setNotice({ kind: 'success', text: `Nearest station selected: ${nearest.node.name}, ${nearest.region.name}. Your precise location stays on this device; NASA receives only the catalog station coordinates.` })
+    }, (error) => {
+      setPending(null)
+      const message = error.code === 1
+        ? 'Location permission was denied. Allow location access in your browser, or choose a region manually.'
+        : error.code === 3
+          ? 'Location lookup timed out. Try again or choose a region manually.'
+          : 'Your location could not be determined. Choose a region manually.'
+      setNotice({ kind: 'error', text: message })
+    }, { enableHighAccuracy: false, maximumAge: 60_000, timeout: 12_000 })
+  }
+
   async function removeDataset(dataset: Dataset) {
     if (!window.confirm(`Delete ${dataset.name} and its shared private file? This removes it for every workspace visitor.`)) return
     try {
@@ -335,7 +397,7 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
       const response = await fetch('/api/model-runs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ datasetIds: selectedIds, stateCode, regionName: state.name, targetColumn: target, forecastDays, includeCelestial }),
+        body: JSON.stringify({ datasetIds: selectedDatasets.map((dataset) => dataset.id), stateCode, regionName: state.name, targetColumn: target, forecastDays, includeCelestial }),
       })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error ?? 'Training failed.')
@@ -416,6 +478,7 @@ const rightAscensionFormat = (degrees: number) => {
           {state.nodes.map((node) => <option key={node.name} value={node.name}>{node.name} · {node.district} · {node.kind}</option>)}
         </select></label>
         <div className="coordinate-pair"><small>{selectedStation.latitude.toFixed(4)}° N</small><small>{selectedStation.longitude.toFixed(4)}° E</small></div>
+        <button className="research-button" type="button" onClick={useCurrentLocation} disabled={pending !== null}>{pending === 'location' ? <LoaderCircle size={14} className="spin"/> : <MapPin size={14}/>} Use my location</button>
       </div>
       <div className="network-note"><Network size={14}/><span>Graph edges connect stations within a <b>450 km great-circle radius</b>; latitude/longitude in each CSV overrides the catalog point.</span><a href="https://power.larc.nasa.gov/" target="_blank" rel="noreferrer">NASA POWER ↗</a></div>
     </section>}
@@ -427,7 +490,7 @@ const rightAscensionFormat = (degrees: number) => {
           <div className="source-icon source-icon-cyan"><CloudDownload size={18}/></div>
           <div className="source-copy"><b>NASA POWER daily weather</b><span>Historical precipitation, air temperature and humidity · 1981 to latest available</span></div>
           <button className="research-button research-button-cyan" type="button" onClick={importNasaPower} disabled={pending !== null || selectedStation.kind !== 'coastal'}>
-            {pending === 'power' ? <LoaderCircle size={14} className="spin"/> : <CloudDownload size={14}/>} Import station
+            {pending === 'power' ? <LoaderCircle size={14} className="spin"/> : <CloudDownload size={14}/>} {hasStationHistory ? 'Refresh station history' : 'Import station'}
           </button>
         </article>
         <form className="upload-panel" onSubmit={uploadDataset}>
@@ -444,8 +507,8 @@ const rightAscensionFormat = (degrees: number) => {
       </div>
       <div className="data-source-footnote"><CircleHelp size={14}/><span>NASA POWER supplies daily meteorology. Add tide-gauge, soil and crop observations as CSV; planetary histories must be uploaded to test their contribution. The daily experiment predicts weather/sea variables; annual crop-yield forecasting needs a separate annual-frequency model.</span></div>
 
-      <div className="dataset-list-header"><div><span className="research-eyebrow">SHARED DATA CATALOG</span><h3>{datasets.length ? `${datasets.length} dataset${datasets.length === 1 ? '' : 's'}` : 'No datasets yet'}</h3></div><button type="button" className="text-button" onClick={() => refreshDatasets()}><RefreshCw size={13}/> Refresh</button></div>
-      {datasetError && <p className="inline-error" role="alert">{datasetError.message}. Check that Neon and Blob are connected to this project.</p>}
+      <div className="dataset-list-header"><div><span className="research-eyebrow">SHARED DATA CATALOG</span><h3>{datasetError ? 'Catalog unavailable' : !datasetResponse ? 'Loading catalog…' : datasets.length ? `${datasets.length} dataset${datasets.length === 1 ? '' : 's'}` : 'No datasets yet'}</h3></div><button type="button" className="text-button" onClick={() => refreshDatasets()} disabled={isSyncingDatasets} aria-label={isSyncingDatasets ? 'Syncing shared dataset catalog' : 'Refresh shared dataset catalog'}><RefreshCw size={13} className={isSyncingDatasets ? 'spin' : undefined}/> {isSyncingDatasets ? 'Syncing…' : 'Refresh'}</button></div>
+      {datasetError && <p className="inline-error" role="alert">{datasetError.message}. Try Refresh; if this keeps happening, check the project&apos;s Neon and Blob connections.</p>}
       {datasets.length ? <div className="dataset-table-wrap"><table className="dataset-table"><thead><tr><th scope="col">USE</th><th scope="col">DATASET</th><th scope="col">REGION</th><th scope="col">COVERAGE</th><th scope="col">ROWS</th><th scope="col">FIELDS</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead><tbody>
         {datasets.map((dataset) => <tr key={dataset.id}>
           <td><input type="checkbox" checked={selectedIds.includes(dataset.id)} onChange={() => toggleDataset(dataset.id)} aria-label={`Use ${dataset.name} for model training`}/></td>
@@ -456,7 +519,7 @@ const rightAscensionFormat = (degrees: number) => {
           <td><div className="column-chips">{dataset.columns.slice(0, 4).map((column) => <span key={column}>{column}</span>)}{dataset.columns.length > 4 && <span>+{dataset.columns.length - 4}</span>}</div></td>
           <td><div className="dataset-actions"><a href={`/api/datasets/${dataset.id}/file`} aria-label={`Download ${dataset.name}`} title="Download CSV"><ArrowDownToLine size={14}/></a><button type="button" onClick={() => removeDataset(dataset)} aria-label={`Delete ${dataset.name}`} title="Delete shared dataset"><Trash2 size={14}/></button></div></td>
         </tr>)}
-      </tbody></table></div> : <div className="empty-datasets"><div className="empty-orbit"><Database size={21}/></div><div><b>{datasetError ? 'Dataset registry unavailable' : 'Your shared catalog is ready'}</b><p>{datasetError ? 'Reconnect the project services to load the catalog.' : 'Import NASA POWER observations or upload a CSV to begin a real experiment.'}</p></div></div>}
+      </tbody></table></div> : <div className="empty-datasets" role={datasetError ? 'alert' : 'status'} aria-live="polite"><div className="empty-orbit"><Database size={21}/></div><div><b>{datasetError ? 'Dataset registry unavailable' : !datasetResponse ? 'Loading shared catalog…' : 'Your shared catalog is ready'}</b><p>{datasetError ? 'Reconnect the project services to load the catalog.' : !datasetResponse ? 'Connecting to the shared catalog…' : 'Import NASA POWER observations or upload a CSV to begin a real experiment.'}</p></div></div>}
       {datasets.length > 0 && <div className="selection-note"><Check size={13}/>{selectedDatasets.length} selected for the next model run <span>·</span> Selection is shared only in this browser session</div>}
     </section>}
 
@@ -467,7 +530,7 @@ const rightAscensionFormat = (degrees: number) => {
         {ephemeris ? <>
           <div className="planetary-grid" role="group" aria-label="Select a planet to inspect its sky position">
             {ephemeris.planets.map((planet) => <button className={`planetary-card ${selectedPlanet?.name === planet.name ? 'planetary-card-selected' : ''}`} key={planet.name} type="button" aria-pressed={selectedPlanet?.name === planet.name} onClick={() => setSelectedPlanetName(planet.name)}>
-              <img className="planetary-photo" src={NASA_PLANET_IMAGES[planet.name]?.src} alt={NASA_PLANET_IMAGES[planet.name]?.alt ?? `NASA visual reference for ${planet.name}`} loading="lazy"/>
+              <Image className="planetary-photo" src={NASA_PLANET_IMAGES[planet.name]?.src ?? NASA_PLANET_IMAGES.Sun.src} alt={NASA_PLANET_IMAGES[planet.name]?.alt ?? `NASA visual reference for ${planet.name}`} width={160} height={120} loading="lazy" unoptimized/>
               <span>{planet.name}</span><b>{positionFormat(planet.longitudeDeg)}</b>
               <small>Ecliptic latitude {planet.latitudeDeg.toFixed(2)}° · distance {planet.distanceAu.toFixed(3)} AU</small>
               <small>J2000 sky RA {rightAscensionFormat(planet.rightAscensionDeg)} · Dec {planet.declinationDeg.toFixed(2)}°</small>

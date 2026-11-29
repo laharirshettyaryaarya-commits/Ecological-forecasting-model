@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { listDatasets, MAX_CSV_BYTES, saveDataset } from '@/lib/kala/data-store'
-import { COASTAL_STATES, getState } from '@/lib/kala/regions'
+import { COASTAL_STATES } from '@/lib/kala/regions'
 
 export const runtime = 'nodejs'
 export const maxDuration = 30
@@ -12,9 +12,14 @@ function sameOrigin(request: NextRequest) {
 
 export async function GET() {
   try {
-    return NextResponse.json({ datasets: await listDatasets() })
+    return NextResponse.json({ datasets: await listDatasets() }, {
+      headers: { 'Cache-Control': 'no-store, max-age=0' },
+    })
   } catch {
-    return NextResponse.json({ error: 'Dataset registry is temporarily unavailable.' }, { status: 503 })
+    return NextResponse.json({ error: 'Dataset registry is temporarily unavailable.' }, {
+      status: 503,
+      headers: { 'Cache-Control': 'no-store, max-age=0' },
+    })
   }
 }
 

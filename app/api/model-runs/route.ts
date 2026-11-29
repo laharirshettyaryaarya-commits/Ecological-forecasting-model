@@ -298,13 +298,14 @@ export async function POST(request: NextRequest) {
     const celestialKeys = featureNames.filter((name) => celestialPattern.test(name.replace(/_(sin|cos)$/, '')))
     const includeCelestial = Boolean(body.includeCelestial) && celestialKeys.length > 0
     const activeFeatureNames = includeCelestial ? featureNames : featureNames.filter((name) => !celestialPattern.test(name.replace(/_(sin|cos)$/, '')))
-    const rows = [...byLocation.values()]
     const allSamples = samples.map((sample) => ({ ...sample, values: activeFeatureNames.map((name) => {
       const sourceIndex = featureNames.indexOf(name)
       return sourceIndex >= 0 ? sample.values[sourceIndex] : 0
     }) }))
-    const split = Math.max(40, Math.floor(allSamples.length * 0.8))
-    if (split >= allSamples.length) return NextResponse.json({ error: 'The holdout period is too short to evaluate this model.' }, { status: 400 })
+    const dates = [...new Set(allSamples.map((sample) => sample.date))]
+    const firstHoldoutDate = dates[Math.floor(dates.length * 0.8)]
+    const split = firstHoldoutDate ? allSamples.findIndex((sample) => sample.date >= firstHoldoutDate) : -1
+    if (split < 40 || split >= allSamples.length) return NextResponse.json({ error: 'The chronological holdout needs at least 40 training samples and one unseen date. Add more dated observations.' }, { status: 400 })
     const x = allSamples.map((sample) => sample.values)
     const y = allSamples.map((sample) => sample.target)
     const fitted = await fitNetwork(x, y, split)
