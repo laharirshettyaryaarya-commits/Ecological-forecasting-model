@@ -1,7 +1,8 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleHelp, CloudRain, Compass, Crosshair, Droplets, Globe2, Layers3, LocateFixed, Menu, Moon, Radio, RefreshCw, Satellite, Search, Settings2, ShieldAlert, Sun, Waves, Wind, X } from 'lucide-react'
+import { Activity, ArrowDownRight, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleHelp, CloudRain, Compass, Crosshair, Database, Droplets, FlaskConical, Globe2, Layers3, LocateFixed, MapPin, Menu, Moon, Orbit, Radio, RefreshCw, Satellite, Search, Settings2, ShieldAlert, Sun, Waves, Wind, X } from 'lucide-react'
+import KalaWorkspace from '@/components/kala-workspace'
 
 const cities = [
   { name: 'Mangaluru', district: 'Dakshina Kannada', lat: '12.91° N', lon: '74.86° E', rain: 184, temp: 28, humidity: 82, tide: 2.4, risk: 'Elevated', note: 'Coastal surge watch' },
@@ -91,27 +92,30 @@ export default function Page() {
 
   return <main className="dashboard-shell">
     <aside className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}>
-      <a href="#overview" className="brand"><div className="brand-mark"><span>ॐ</span><i/></div><div><strong>VEDA<span> /</span>FLUX</strong><small>EARTH SYSTEMS INTELLIGENCE</small></div></a>
-      <div className="workspace-label">MISSION CONTROL <span>01</span></div>
+      <a href="#overview" className="brand"><div className="brand-mark"><span>ॐ</span><i/></div><div><strong>KALA-CHAKRA</strong><small>COASTAL CLIMATE RESEARCH</small></div></a>
+      <div className="workspace-label">RESEARCH SEQUENCE <span>05</span></div>
       <nav className="side-nav" aria-label="Main navigation">
         <a className="nav-item selected" href="#overview"><Activity size={16}/> Overview <span className="nav-indicator"/></a>
-        <a className="nav-item" href="#celestial"><Compass size={16}/> Celestial cycles</a>
-        <a className="nav-item" href="#network"><Globe2 size={16}/> Geo network <span className="nav-count">05</span></a>
-        <a className="nav-item" href="#forecast"><Waves size={16}/> Forecast models</a>
-        <a className="nav-item" href="#muhurta"><CalendarDays size={16}/> Sowing windows</a>
+        <a className="nav-item" href="#regions"><MapPin size={16}/> Coastal states</a>
+        <a className="nav-item" href="#data"><Database size={16}/> Dataset library</a>
+        <a className="nav-item" href="#celestial-live"><Orbit size={16}/> JPL positions</a>
+        <a className="nav-item" href="#pipeline"><FlaskConical size={16}/> ST-GNN lab</a>
+        <a className="nav-item" href="#forecast-chart"><Waves size={16}/> Forecasts</a>
+        <a className="nav-item" href="#sowing-windows"><CalendarDays size={16}/> Field windows</a>
       </nav>
       <div className="sidebar-bottom">
-        <div className="sync-card"><div className="sync-icon"><Satellite size={16}/></div><div><b>MODEL STATUS</b><span><i className="live-dot"/> Prototype telemetry</span></div><ChevronDown size={13}/></div>
-        <div className="user-profile"><div className="avatar">KS</div><div><b>Karnataka study</b><small>Regional workspace</small></div><Settings2 size={15}/></div>
+        <div className="sync-card"><div className="sync-icon"><Satellite size={16}/></div><div><b>WORKSPACE MODE</b><span><i className="live-dot"/> Shared by link</span></div><ChevronDown size={13}/></div>
+        <div className="user-profile"><div className="avatar">KC</div><div><b>India coastal study</b><small>Shared research workspace</small></div><Settings2 size={15}/></div>
       </div>
     </aside>
     {menuOpen && <button className="mobile-backdrop" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
     <div className="main-content" id="overview">
-      <header className="topbar"><div className="topbar-left"><button className="mobile-menu" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><Menu size={19}/></button><span className="breadcrumb">Earth systems <span>/</span> <b>Regional overview</b></span><span className="env-tag"><i/> PROTOTYPE</span></div><div className="topbar-right"><div className="clock"><span className="live-dot"/> LIVE SIMULATION <b>09:42 IST</b></div><button className="icon-button" title="Search"><Search size={16}/></button><button className="icon-button alert-icon" title="Notifications" onClick={() => setShowNotice(!showNotice)}><Bell size={16}/><i/></button><div className="top-avatar">KS</div></div></header>
+      <header className="topbar"><div className="topbar-left"><button className="mobile-menu" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><Menu size={19}/></button><span className="breadcrumb">KALA-CHAKRA <span>/</span> <b>Shared research workspace</b></span><span className="env-tag"><i/> PROTOTYPE</span></div><div className="topbar-right"><div className="clock"><span className="live-dot"/> RESEARCH WORKSPACE <b>SHARED</b></div><button className="icon-button" title="Search"><Search size={16}/></button><button className="icon-button alert-icon" title="Notifications" onClick={() => setShowNotice(!showNotice)}><Bell size={16}/><i/></button><div className="top-avatar">KS</div></div></header>
       {showNotice && <div className="notice-pop"><b>Regional watch</b><p>Illustrative coastal advisory active for {selected.name}. Forecasts are demo telemetry.</p><button onClick={() => setShowNotice(false)}>Dismiss</button></div>}
       <div className="content-wrap">
-        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/> WESTERN GHATS OBSERVATORY <span className="eyebrow-line"/></div><h1>Earth, in <em>rhythm.</em></h1><p>Reading celestial cycles against the living pulse of Karnataka.</p></div><div className="heading-actions"><button className="outline-button" onClick={updateTime}><RefreshCw size={14}/> Refresh signals</button><button className="period-button"><CalendarDays size={14}/> Jun 2026 <ChevronDown size={13}/></button></div></div>
-        <div className="data-banner"><div className="banner-icon"><CircleHelp size={15}/></div><span><b>Exploratory prototype.</b> All forecast values and planetary positions shown are illustrative mock telemetry — not live NASA/IMD observations or validated warnings.</span><button onClick={() => setShowNotice(!showNotice)} aria-label="Dismiss note"><X size={14}/></button></div>
+        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/> INDIAN COASTAL OBSERVATORY <span className="eyebrow-line"/></div><h1>Earth, in <em>rhythm.</em></h1><p>Connect environmental histories and test the signals behind regional forecasts.</p></div><div className="heading-actions"><button className="outline-button" onClick={updateTime}><RefreshCw size={14}/> Refresh signals</button><button className="period-button"><CalendarDays size={14}/> Jun 2026 <ChevronDown size={13}/></button></div></div>
+        <div className="data-banner"><div className="banner-icon"><CircleHelp size={15}/></div><span><b>Overview cards are illustrative sample values.</b> Use the research workspace below for NASA POWER observations, live JPL Horizons positions, uploaded histories and evaluated model runs. Forecasts are not official warnings.</span><button onClick={() => setShowNotice(!showNotice)} aria-label="Dismiss note"><X size={14}/></button></div>
+        <KalaWorkspace />
         <div className="metrics-grid">
           <Card className="metric-card"><div className="metric-top"><span>MONSOON RAINFALL</span><div className="metric-icon cyan"><CloudRain size={15}/></div></div><div className="metric-number">{selected.rain}<small> mm</small></div><div className="metric-foot"><span className="positive"><ArrowUpRight size={13}/> 12.8%</span><span>vs seasonal avg.</span><Sparkline color="#00e5ed"/></div></Card>
           <Card className="metric-card"><div className="metric-top"><span>COASTAL SEA TEMP.</span><div className="metric-icon blue"><Waves size={15}/></div></div><div className="metric-number">27.4<small> °C</small></div><div className="metric-foot"><span className="negative"><ArrowDownRight size={13}/> 0.6°</span><span>weekly variance</span><Sparkline color="#78adff" values={chartValues.map((v,i)=>100-v*.65)}/></div></Card>
@@ -127,7 +131,7 @@ export default function Page() {
           <Card className="muhurta-card" id="muhurta"><div className="muhurta-top"><div><SectionLabel><span className="label-gold"/> AGRICULTURAL INTELLIGENCE</SectionLabel><h2>Field <em>almanac</em></h2></div><div className="muhurta-seal"><span>शुभ</span></div></div><p className="muhurta-intro">Model-suggested sowing windows<br/>for the coming monsoon.</p><div className="crop-select"><div><span className="crop-symbol">✳</span><div><small>CROP &amp; LOCATION</small><b>Paddy · {selected.name}</b></div></div><ChevronDown size={14}/></div><div className="window-card"><div className="window-head"><span>PRIMARY WINDOW</span><span className="window-status"><i/> FAVORABLE</span></div><div className="window-dates">18 <small>—</small> 24 <span>JUN</span></div><div className="window-progress"><span/></div><div className="confidence-row"><span>AI ALIGNMENT SCORE <b>92%</b></span><span className="confidence-stars">✦ ✦ ✦ ✦</span></div></div><div className="muhurta-footer"><span><Droplets size={13}/> Soil moisture <b>Optimal</b></span><span><Sun size={13}/> Rain onset <b>Jun 16</b></span></div></Card>
         </div>
         <div className="alert-strip"><div className="alert-badge"><ShieldAlert size={16}/></div><div className="alert-text"><b>Coastal surge watch · {selected.name}</b><span>{selected.risk === 'Low' ? 'No immediate coastal surge signal — inland node conditions stable.' : 'Elevated tide + rainfall pattern in the next 72 hours. Prototype signal only.'}</span></div><span className={`risk-tag ${selected.risk === 'Low' ? 'risk-low' : ''}`}>{selected.risk.toUpperCase()} RISK</span><button className="arrow-link" onClick={() => setShowNotice(!showNotice)} aria-label="View alert details">↗</button></div>
-        <footer className="footer"><span><Radio size={13}/> REGIONAL TELEMETRY <i/> {updated}</span><span>VEDA / FLUX <b>·</b> RESEARCH PROTOTYPE <b>·</b> Karnataka, India</span><button onClick={() => setShowNotice(true)}><CircleHelp size={13}/> Data methodology</button></footer>
+        <footer className="footer"><span><Radio size={13}/> REGIONAL TELEMETRY <i/> {updated}</span><span>KALA-CHAKRA <b>·</b> SHARED RESEARCH <b>·</b> Indian coastal states</span><button onClick={() => setShowNotice(true)}><CircleHelp size={13}/> Data methodology</button></footer>
       </div>
     </div>
   </main>

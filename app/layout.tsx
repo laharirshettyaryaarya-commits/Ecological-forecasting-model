@@ -3,8 +3,8 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Veda / Flux — Earth Systems Intelligence',
-  description: 'An exploratory Karnataka forecasting dashboard blending celestial-cycle context with coastal, monsoon, and agricultural telemetry.',
+  title: 'KALA-CHAKRA — Coastal Climate Research',
+  description: 'A shared Indian coastal research workspace for historical climate datasets, NASA JPL Horizons ephemerides, spatio-temporal graph models, validation, and exploratory forecasts.',
   generator: 'v0.app',
   icons: {
     icon: [
@@ -26,11 +26,8 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  colorScheme: 'light dark',
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: 'white' },
-    { media: '(prefers-color-scheme: dark)', color: 'black' },
-  ],
+  colorScheme: 'dark',
+  themeColor: '#070913',
 }
 
 export default function RootLayout({
