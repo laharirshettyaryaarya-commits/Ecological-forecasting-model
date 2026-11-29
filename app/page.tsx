@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react'
 import useSWR from 'swr'
 import Link from 'next/link'
 import OrbitalHeroArt from '../components/orbital-hero-art'
+import CelestialTideOverview from '@/components/celestial-tide-overview'
+import IndiaRiskExplorer from '@/components/india-risk-explorer'
 import { COASTAL_STATES } from '@/lib/kala/regions'
 
 type DatasetSummary = { id: string; name: string; stateCode: string; regionName: string; rowCount: number }
@@ -19,7 +21,7 @@ type ModelRunSignal = {
   createdAt: string
 }
 type ModelRunResponse = { runs: ModelRunSignal[] }
-import { Activity, Bell, CalendarDays, ChevronDown, CircleHelp, CloudRain, Crosshair, Database, FlaskConical, Layers3, LocateFixed, MapPin, Menu, Orbit, Radio, RefreshCw, Satellite, Search, Settings2, ShieldAlert, Waves, X } from 'lucide-react'
+import { Activity, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleHelp, CloudRain, Crosshair, Database, FlaskConical, Layers3, LocateFixed, MapPin, Menu, Orbit, Radio, RefreshCw, Satellite, Search, Settings2, ShieldAlert, Waves, X } from 'lucide-react'
 
 const cities = [
   { name: 'Mangaluru', district: 'Dakshina Kannada', lat: '12.91° N', lon: '74.86° E' },
@@ -154,6 +156,7 @@ function WaveChart({ forecast, label }: { forecast: ForecastPoint[]; label: stri
 export default function Page() {
   const [day, setDay] = useState(12)
   const [city, setCity] = useState('Mangaluru')
+  const [regionalStateCode, setRegionalStateCode] = useState('KA')
   const [range, setRange] = useState('7D')
   const [menuOpen, setMenuOpen] = useState(false)
   const [showNotice, setShowNotice] = useState(false)
@@ -254,6 +257,11 @@ export default function Page() {
           <Link href="/workspace/forecasts"><Waves size={16}/><span><b>Forecasts</b><small>Inspect holdout results and uncertainty</small></span><span aria-hidden="true">↗</span></Link>
           <Link href="/workspace/field-windows"><CalendarDays size={16}/><span><b>Field windows</b><small>Screen model rainfall windows</small></span><span aria-hidden="true">↗</span></Link>
         </div>
+        <CelestialTideOverview runs={modelRuns}/>
+        <section className="overview-region-map" aria-label="Regional color map of India">
+          <IndiaRiskExplorer runs={modelRuns} selectedStateCode={regionalStateCode} onSelectState={setRegionalStateCode}/>
+          <div className="overview-map-link"><span>RGB signal scale is relative to available regional model runs, not an official hazard classification.</span><Link href="/workspace/coastal-states">Open full regional explorer <ArrowUpRight size={13}/></Link></div>
+        </section>
         <div className="metrics-grid" aria-label="Live research metrics">
           <Card className="metric-card"><div className="metric-top"><span>SAVED DATASETS</span><div className="metric-icon cyan"><Database size={15}/></div></div><div className="metric-number">{datasetData ? datasets.length : '—'}</div><div className="metric-foot">Persisted observation histories</div></Card>
           <Card className="metric-card"><div className="metric-top"><span>EVALUATED MODEL RUNS</span><div className="metric-icon blue"><FlaskConical size={15}/></div></div><div className="metric-number">{modelRunData ? modelRuns.length : '—'}</div><div className="metric-foot">Saved chronological evaluations</div></Card>

@@ -87,7 +87,7 @@ const LAYERS: LayerDefinition[] = [
   { id: 'seasonal', label: 'Seasonal outlook', icon: CalendarDays, explanation: 'The current neural model produces 3–14 day forecasts. A months-ahead monsoon outlook needs a separate seasonal model and out-of-sample validation.' },
 ]
 
-const COLORS = { low: '#56c9b2', mid: '#e8b86a', high: '#e77970', coastal: '#1c4148', inland: '#1a2c35', empty: '#101c24' }
+const COLORS = { low: 'rgb(34, 211, 238)', lowerMid: 'rgb(59, 130, 246)', mid: 'rgb(139, 92, 246)', upperMid: 'rgb(236, 72, 153)', high: 'rgb(251, 113, 133)', coastal: 'rgb(20, 55, 74)', inland: 'rgb(17, 36, 50)', empty: 'rgb(12, 27, 38)' }
 
 function normalizeName(value: string) {
   return value.trim().toLowerCase().replace(/[^a-z]/g, '')
@@ -123,8 +123,7 @@ function fillExpression(runs: RiskRun[], layer: LayerDefinition): ExpressionSpec
     const peak = peakForecast(latestRun(runs, state.code, layer.targetColumn))
     return peak && Number.isFinite(peak.value) ? [peak.value] : []
   }).sort((a, b) => a - b)
-  const lower = availableValues[Math.floor((availableValues.length - 1) / 3)]
-  const upper = availableValues[Math.floor((availableValues.length - 1) * 2 / 3)]
+  const quantiles = [0.2, 0.4, 0.6, 0.8].map((quantile) => availableValues[Math.floor((availableValues.length - 1) * quantile)])
   const pairs: string[] = []
 
   for (const area of INDIA_ADMIN_AREAS) {
@@ -134,11 +133,15 @@ function fillExpression(runs: RiskRun[], layer: LayerDefinition): ExpressionSpec
       ? COLORS.inland
       : !peak
         ? COLORS.coastal
-        : peak.value <= (lower ?? peak.value)
+        : peak.value <= (quantiles[0] ?? peak.value)
           ? COLORS.low
-          : peak.value <= (upper ?? peak.value)
-            ? COLORS.mid
-            : COLORS.high
+          : peak.value <= (quantiles[1] ?? peak.value)
+            ? COLORS.lowerMid
+            : peak.value <= (quantiles[2] ?? peak.value)
+              ? COLORS.mid
+              : peak.value <= (quantiles[3] ?? peak.value)
+                ? COLORS.upperMid
+                : COLORS.high
     pairs.push(area.featureName, color)
   }
 
@@ -375,8 +378,8 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
           <span className="india-map-coordinates india-map-coordinate-left">6°N — 37°N</span>
           <span className="india-map-coordinates india-map-coordinate-right">68°E — 97°E</span>
         </div>
-        <div className="india-map-legend">
-          <span><i className="india-legend-low"/> Lower</span><span><i className="india-legend-mid"/> Mid-range</span><span><i className="india-legend-high"/> Higher</span><span className="india-legend-caption">Relative to state runs shown · no official alert threshold</span>
+        <div className="india-map-legend" aria-label="Five-step relative model signal scale">
+          <span><i className="india-legend-low"/> Low</span><span><i className="india-legend-lower-mid"/> Lower-mid</span><span><i className="india-legend-mid"/> Mid</span><span><i className="india-legend-upper-mid"/> Upper-mid</span><span><i className="india-legend-high"/> High</span><span className="india-legend-caption">Relative model values · no official alert threshold</span>
         </div>
         <section className="india-regional-watch" aria-labelledby="india-regional-watch-heading">
           <div className="india-regional-watch-heading"><div><span>REGIONAL SIGNAL WATCH</span><h4 id="india-regional-watch-heading">Highest modelled peaks</h4></div><ShieldAlert size={15} aria-hidden="true"/></div>
