@@ -1,9 +1,14 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import useSWR from 'swr'
 import Link from 'next/link'
 import { Activity, Bell, CalendarDays, ChevronDown, Database, FlaskConical, MapPin, Menu, Orbit, Satellite, Search, Settings2, Waves, X } from 'lucide-react'
 import KalaWorkspace, { type WorkspaceSection } from '@/components/kala-workspace'
+import { COASTAL_STATES } from '@/lib/kala/regions'
+
+type ModelRunSignal = { stateCode: string; targetColumn: string; forecast: Array<{ date: string; value: number }> }
+type ModelRunResponse = { runs: ModelRunSignal[] }
 
 const pages: Array<{ label: string; href: string; icon: typeof Activity; section?: WorkspaceSection }> = [
   { label: 'Overview', href: '/', icon: Activity },
@@ -20,6 +25,19 @@ export default function DashboardDetailPage({ section, title, eyebrow, descripti
   const [openPanel, setOpenPanel] = useState<'search' | 'notifications' | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const matchingPages = pages.filter((page) => page.label.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+  const { data: modelRunData } = useSWR<ModelRunResponse>('/api/model-runs', async (url: string) => {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error('Unable to load regional model signals')
+    return response.json() as Promise<ModelRunResponse>
+  }, { refreshInterval: 30_000 })
+  const regionalSignals = useMemo(() => ['precipitation_mm', 'tide_m'].flatMap((targetColumn) => {
+    const signals = COASTAL_STATES.flatMap((state) => {
+      const run = modelRunData?.runs.find((item) => item.stateCode === state.code && item.targetColumn === targetColumn)
+      const peak = run?.forecast.length ? run.forecast.reduce((current, point) => point.value > current.value ? point : current) : undefined
+      return peak ? [{ stateName: state.name, targetColumn, value: peak.value, date: peak.date }] : []
+    }).sort((a, b) => b.value - a.value).slice(0, 2)
+    return signals
+  }), [modelRunData?.runs])
   return <main className="dashboard-shell">
     <aside className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}>
       <Link href="/" className="brand" onClick={() => setMenuOpen(false)}><div className="brand-mark"><span>ॐ</span><i/></div><div><strong>KALA-CHAKRA</strong><small>COASTAL CLIMATE RESEARCH</small></div></Link>
@@ -42,8 +60,12 @@ export default function DashboardDetailPage({ section, title, eyebrow, descripti
       </section>}
       {openPanel === 'notifications' && <section className="header-popover" id="workspace-notifications" aria-label="Workspace notifications">
         <div className="header-popover-heading"><div><b>Workspace updates</b><span>Shared research status</span></div><button type="button" aria-label="Close notifications" onClick={() => setOpenPanel(null)}><X size={15}/></button></div>
-        <p className="notification-empty">No new alerts. Imports and completed model runs will appear in the workspace panels.</p>
-        <Link className="notification-link" href="/workspace/st-gnn-lab" onClick={() => setOpenPanel(null)}>Open the experiment lab <span>→</span></Link>
+        <section className="notification-watch" aria-label="Highest regional model signals" aria-live="polite">
+          <span className="notification-watch-label">HIGHEST AVAILABLE SIGNALS · MODEL-RELATIVE</span>
+          {regionalSignals.length ? regionalSignals.map((signal) => <div className="notification-signal" key={`${signal.targetColumn}-${signal.stateName}`}><span>{signal.targetColumn === 'precipitation_mm' ? 'RAINFALL' : 'TIDE'}</span><b>{signal.stateName}</b><small>{signal.value.toFixed(2)} {signal.targetColumn === 'precipitation_mm' ? 'mm/day' : 'm'} · {signal.date}</small></div>) : <p className="notification-empty">No evaluated coastal rainfall or tide runs are available yet.</p>}
+          <p className="notification-watch-caveat">Relative peaks are not official alerts. Flood probability and regional snowfall are not currently modelled.</p>
+        </section>
+        <Link className="notification-link" href="/workspace/coastal-states" onClick={() => setOpenPanel(null)}>Open the regional signal map <span>→</span></Link>
       </section>}
       <div className="content-wrap detail-content-wrap">
         <div className="page-heading detail-page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/> {eyebrow} <span className="eyebrow-line"/></div><h1>{title}</h1><p>{description}</p></div><Link className="outline-button" href="/">← Back to overview</Link></div>

@@ -119,30 +119,32 @@ function CoastalTelemetryPlot({ state, selectedStation, onSelect }: { state: Coa
   const point = (longitude: number, latitude: number) => ({ x: 52 + ((longitude - minLongitude) / (maxLongitude - minLongitude || 1)) * 560, y: 30 + ((maxLatitude - latitude) / (maxLatitude - minLatitude || 1)) * 210 })
   const orderedNodes = [...nodes].sort((a, b) => b.latitude - a.latitude)
   const path = orderedNodes.map((node) => { const { x, y } = point(node.longitude, node.latitude); return `${x},${y}` }).join(' ')
+  const activeNode = nodes.find((node) => node.name === selectedStation) ?? nodes[0]
 
   return <div className="coastal-telemetry-panel">
     <div className="telemetry-panel-head"><div><span className="research-eyebrow">TACTICAL STATION VIEW · {state.coast.toUpperCase()}</span><b>{state.name} observation network</b></div><span className="telemetry-live"><i/> COORDINATES ACTIVE</span></div>
     <div className="telemetry-hud-bar"><span>PROJECT SHASTRA PLOT</span><span><i/> STATUS · VISUAL PREVIEW</span></div>
     <div className="telemetry-plot-wrap">
       <div className="telemetry-coordinate telemetry-coordinate-top"><span>{maxLongitude.toFixed(2)}° E</span><span>{((maxLongitude + minLongitude) / 2).toFixed(2)}° E</span><span>{minLongitude.toFixed(2)}° E</span></div>
-      <svg className="telemetry-plot" viewBox="0 0 660 270" role="img" aria-label={`${state.name} station coordinate plot, ${nodes.length} monitoring nodes. Select a point for station details.`}>
-        <defs><radialGradient id="telemetry-water"><stop stopColor="#0c3751" stopOpacity=".5"/><stop offset="1" stopColor="#04101d" stopOpacity=".1"/></radialGradient><filter id="telemetry-glow"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+      <svg className="telemetry-plot" viewBox="0 0 660 270" role="group" aria-label={`${state.name} station coordinate plot, ${nodes.length} monitoring nodes. Select a point for station details.`}>
+        <defs><radialGradient id="telemetry-water"><stop stopColor="#126f91" stopOpacity=".56"/><stop offset=".56" stopColor="#32245f" stopOpacity=".23"/><stop offset="1" stopColor="#04101d" stopOpacity=".12"/></radialGradient><linearGradient id="telemetry-route"><stop stopColor="#4fe1ce"/><stop offset=".52" stopColor="#62b8ff"/><stop offset="1" stopColor="#d39bff"/></linearGradient><filter id="telemetry-glow"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
         <rect width="660" height="270" fill="url(#telemetry-water)"/>
-        {[0, 1, 2, 3, 4].map((step) => <g key={step}><line x1={52 + step * 140} x2={52 + step * 140} y1="18" y2="250" stroke="#65d8ed" strokeOpacity=".13" strokeDasharray="2 6"/><line x1="42" x2="640" y1={30 + step * 52} y2={30 + step * 52} stroke="#65d8ed" strokeOpacity=".13" strokeDasharray="2 6"/></g>)}
-        <line x1="42" x2="640" y1="141" y2="141" stroke="#f5a623" strokeOpacity=".45" strokeDasharray="7 6"/>
-        <text x="48" y="135" fill="#f1bd5c" fontSize="8" letterSpacing="1.4">NETWORK MIDLINE</text>
-        {nodes.length > 1 && <polyline points={path} fill="none" stroke="#f5b84c" strokeOpacity=".62" strokeWidth="1.5" strokeDasharray="5 7"/>}
-        {nodes.map((node) => { const { x, y } = point(node.longitude, node.latitude); const active = selectedStation === node.name; return <g key={node.name} className="telemetry-node" role="button" tabIndex={0} aria-label={`Select ${node.name}, ${node.latitude.toFixed(4)} degrees north, ${node.longitude.toFixed(4)} degrees east`} aria-pressed={active} onClick={() => onSelect(node.name)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(node.name) } }}>
-          <circle cx={x} cy={y} r={active ? 17 : 13} fill={active ? '#f5a623' : '#1e90ff'} fillOpacity=".13" stroke={active ? '#f5b84c' : '#53dcf5'} strokeOpacity=".85"/>
-          <circle cx={x} cy={y} r={active ? 5 : 4} fill={active ? '#ffce74' : '#80f2ff'} filter="url(#telemetry-glow)"/>
-          <text x={x + 14} y={y - 10} fill={active ? '#ffe0a1' : '#c1d9e2'} fontSize="10" fontWeight="600">{node.name}</text>
-          <text x={x + 14} y={y + 4} fill="#7799a6" fontSize="7">{node.latitude.toFixed(2)}° N · {node.longitude.toFixed(2)}° E</text>
+        {[0, 1, 2, 3, 4].map((step) => <g key={step}><line x1={52 + step * 140} x2={52 + step * 140} y1="18" y2="250" stroke="#75e7e8" strokeOpacity=".18" strokeDasharray="2 6"/><line x1="42" x2="640" y1={30 + step * 52} y2={30 + step * 52} stroke="#9b8cf2" strokeOpacity=".14" strokeDasharray="2 6"/></g>)}
+        <line x1="42" x2="640" y1="141" y2="141" stroke="#ffbb69" strokeOpacity=".56" strokeDasharray="7 6"/>
+        <text x="48" y="135" fill="#ffd18a" fontSize="8" letterSpacing="1.4">NETWORK MIDLINE</text>
+        {nodes.length > 1 && <polyline className="telemetry-route" points={path} fill="none" stroke="url(#telemetry-route)" strokeOpacity=".84" strokeWidth="2" strokeDasharray="5 7"/>}
+        {nodes.map((node, index) => { const { x, y } = point(node.longitude, node.latitude); const active = selectedStation === node.name; const color = node.kind === 'inland' ? '#ffad70' : ['#5eead4', '#53c8ff', '#b9a1ff', '#ff83b5'][index % 4]; return <g key={node.name} className="telemetry-node" role="button" tabIndex={0} aria-label={`Select ${node.name}, ${node.latitude.toFixed(4)} degrees north, ${node.longitude.toFixed(4)} degrees east`} aria-pressed={active} onClick={() => onSelect(node.name)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(node.name) } }}>
+          <title>{node.name} · {node.district} · {node.kind === 'inland' ? 'Inland station' : 'Coastal station'}</title>
+          <circle className="telemetry-node-halo" cx={x} cy={y} r={active ? 18 : 14} fill={active ? '#ffc46e' : color} fillOpacity={active ? '.28' : '.12'} stroke={active ? '#ffe1a3' : color} strokeOpacity=".92"/>
+          <circle cx={x} cy={y} r={active ? 5 : 4} fill={active ? '#fff0b7' : color} filter="url(#telemetry-glow)"/>
+          <text x={x + 14} y={y - 10} fill={active ? '#ffe1a3' : color} fontSize="10" fontWeight="600">{node.name}</text>
+          <text x={x + 14} y={y + 4} fill="#a9bacf" fontSize="7">{node.latitude.toFixed(2)}° N · {node.longitude.toFixed(2)}° E</text>
         </g> })}
         <text x="50" y="263" fill="#668796" fontSize="8" letterSpacing="1.2">LATITUDE / LONGITUDE STATION PLOT · NOT TO SCALE</text>
       </svg>
       <div className="telemetry-coordinate telemetry-coordinate-side"><span>{maxLatitude.toFixed(2)}° N</span><span>{minLatitude.toFixed(2)}° N</span></div>
     </div>
-    <div className="telemetry-panel-foot"><span><i className="legend-cyan"/> Monitoring node</span><span><i className="legend-gold"/> Selected station</span><span className="telemetry-count">{nodes.length.toString().padStart(2, '0')} REGISTERED NODES</span></div>
+    <div className="telemetry-panel-foot"><span className="telemetry-active-readout" aria-live="polite"><i/> {activeNode.name} · {activeNode.district} · {activeNode.kind === 'inland' ? 'INLAND' : 'COASTAL'}</span><span><i className="legend-cyan"/> Monitoring nodes</span><span><i className="legend-gold"/> Selected</span><span className="telemetry-count">{nodes.length.toString().padStart(2, '0')} REGISTERED NODES</span></div>
     <div className="telemetry-stage-line" aria-label="Stage 2 of 11, geography plot"><span>STAGE 02 / 11 · GEOGRAPHY PLOT</span><i aria-hidden="true"><b/></i><span>SCHEMATIC</span></div>
   </div>
 }

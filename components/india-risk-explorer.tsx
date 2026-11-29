@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, CloudRain, MapPin, Orbit, ShieldAlert, Waves, Wind, type LucideIcon } from 'lucide-react'
+import { CalendarDays, CloudRain, MapPin, Orbit, ShieldAlert, Snowflake, Sun, Waves, Wind, type LucideIcon } from 'lucide-react'
 import type { ExpressionSpecification, FilterSpecification, Map as MapLibreMap, StyleSpecification } from 'maplibre-gl'
 import { COASTAL_STATES } from '@/lib/kala/regions'
 
@@ -13,7 +13,19 @@ type RiskRun = {
   metrics?: { rmse?: number; mae?: number }
 }
 
-type LayerId = 'rainfall' | 'tide' | 'flood' | 'cyclone' | 'tsunami' | 'seasonal'
+type LayerId = 'rainfall' | 'tide' | 'snowfall' | 'flood' | 'cyclone' | 'tsunami' | 'seasonal'
+type HazardAlert = { name: string; layer: LayerId; icon: LucideIcon; signal?: string; color: string }
+
+const HAZARD_ALERTS: HazardAlert[] = [
+  { name: 'Heavy rainfall', layer: 'rainfall', icon: CloudRain, signal: 'precipitation_mm', color: 'rain' },
+  { name: 'Drought stress', layer: 'seasonal', icon: ShieldAlert, color: 'drought' },
+  { name: 'Heatwave', layer: 'seasonal', icon: Sun, color: 'heat' },
+  { name: 'Snowfall', layer: 'snowfall', icon: Snowflake, color: 'snow' },
+  { name: 'Flood risk', layer: 'flood', icon: Waves, color: 'flood' },
+  { name: 'Tsunami', layer: 'tsunami', icon: Orbit, color: 'tsunami' },
+  { name: 'High winds', layer: 'cyclone', icon: Wind, color: 'wind' },
+  { name: 'Coastal tide', layer: 'tide', icon: Waves, signal: 'tide_m', color: 'tide' },
+]
 
 type AdminArea = { featureName: string; label: string }
 
@@ -68,6 +80,7 @@ const INDIA_ADMIN_AREAS: AdminArea[] = [
 const LAYERS: LayerDefinition[] = [
   { id: 'rainfall', label: 'Rainfall', targetColumn: 'precipitation_mm', unit: 'mm/day', icon: CloudRain, explanation: 'Daily rainfall model output over the run horizon. Map colors compare available state runs; they are not official warning thresholds.' },
   { id: 'tide', label: 'Tide height', targetColumn: 'tide_m', unit: 'm', icon: Waves, explanation: 'Tide-gauge model output only. Astronomical tide is not the same as storm surge or coastal flood probability.' },
+  { id: 'snowfall', label: 'Snowfall', icon: Snowflake, explanation: 'Snowfall is not modelled in the regional ST-GNN yet. It needs observed snow depth or snowfall records; rain and temperature alone do not establish snow hazard.' },
   { id: 'flood', label: 'Flood', icon: ShieldAlert, explanation: 'Flood probability is not yet modelled. It needs calibrated runoff, elevation, drainage and river/coastal inundation observations.' },
   { id: 'cyclone', label: 'Storm / cyclone', icon: Wind, explanation: 'Cyclone risk is not yet modelled. It needs wind, pressure and storm-track data; rainfall or planet positions alone are not enough.' },
   { id: 'tsunami', label: 'Tsunami', icon: Orbit, explanation: 'Tsunami prediction is not generated here. It requires seismic observations and official INCOIS warning products.' },
@@ -154,6 +167,10 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
     ? latestRun(runs, selectedCoastalState.code, selectedLayer.targetColumn)
     : undefined
   const selectedPeak = peakForecast(selectedRun)
+  const regionalSignals = useMemo(() => selectedLayer.targetColumn ? COASTAL_STATES.flatMap((state) => {
+    const peak = peakForecast(latestRun(runs, state.code, selectedLayer.targetColumn!))
+    return peak && Number.isFinite(peak.value) ? [{ state, peak }] : []
+  }).sort((a, b) => b.peak.value - a.peak.value).slice(0, 3) : [], [runs, selectedLayer])
 
   useEffect(() => {
     const area = areaForStateCode(selectedStateCode)
@@ -286,6 +303,19 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
       <span className="india-map-source-tag">36 ADMIN AREAS · LGD / 2024</span>
     </div>
 
+    <section className="hazard-alert-board" aria-labelledby="hazard-alert-heading">
+      <div className="hazard-alert-board-head"><div><span>ALL-INDIA HAZARD MONITOR</span><h4 id="hazard-alert-heading">Weather &amp; coastal alerts</h4></div><span className="hazard-alert-scope"><i/> 36 STATES &amp; UTs · RESEARCH VIEW</span></div>
+      <div className="hazard-alert-grid">{HAZARD_ALERTS.map(({ name, layer, icon: Icon, signal, color }) => {
+        const availableRuns = signal ? runs.filter((run) => run.targetColumn === signal && run.forecast.length > 0) : []
+        const peak = availableRuns.flatMap((run) => run.forecast.map((point) => ({ ...point, stateCode: run.stateCode }))).sort((a, b) => b.value - a.value)[0]
+        const supported = Boolean(signal)
+        return <button type="button" key={name} className={`hazard-alert-card hazard-${color}`} onClick={() => setLayerId(layer)} aria-label={`${name}: ${supported ? peak ? `forecast data loaded, peak ${peak.value.toFixed(1)} on ${peak.date}` : 'waiting for a matching model run' : 'not modelled; observations required'}. Select to view map layer.`}>
+          <span className="hazard-alert-icon"><Icon size={16}/></span><span className="hazard-alert-copy"><b>{name}</b>{peak ? <small>{peak.value.toFixed(1)} {signal === 'tide_m' ? 'm' : 'mm/day'} · {peak.date}</small> : <small>{supported ? 'No matching forecast run' : 'Needs validated observations'}</small>}</span><span className={`hazard-status ${peak ? 'hazard-status-data' : ''}`}>{peak ? 'MODEL DATA' : supported ? 'NO RUN' : 'DATA NEEDED'}</span>
+        </button>
+      })}</div>
+      <p className="hazard-alert-caveat">Forecast data is shown only where a matching trained run exists. “Data needed” is not a clear-weather signal; this research display is not an official warning service. Check IMD / INCOIS advisories for safety decisions.</p>
+    </section>
+
     <div className="india-layer-tabs" role="group" aria-label="Choose a map signal layer">
       {LAYERS.map(({ id, label, icon: Icon }) => <button
         key={id}
@@ -310,6 +340,10 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
         <div className="india-map-legend">
           <span><i className="india-legend-low"/> Lower</span><span><i className="india-legend-mid"/> Mid-range</span><span><i className="india-legend-high"/> Higher</span><span className="india-legend-caption">Relative to state runs shown · no official alert threshold</span>
         </div>
+        <section className="india-regional-watch" aria-labelledby="india-regional-watch-heading">
+          <div className="india-regional-watch-heading"><div><span>REGIONAL SIGNAL WATCH</span><h4 id="india-regional-watch-heading">Highest modelled peaks</h4></div><ShieldAlert size={15} aria-hidden="true"/></div>
+          {selectedLayer.targetColumn ? regionalSignals.length ? <><div className="india-regional-watch-list">{regionalSignals.map(({ state, peak }, index) => <div className="india-regional-watch-row" key={state.code}><span className={`india-signal-rank india-signal-rank-${index + 1}`}>{index + 1}</span><div><b>{state.name}</b><small>{peak.value.toFixed(2)} {selectedLayer.unit} · {peak.date}</small></div><span className={`india-signal-tag india-signal-tag-${index + 1}`}>{index === 0 ? 'HIGHEST' : 'WATCH'}</span></div>)}</div><p>Relative ranking among saved coastal-state runs only; not an official alert or hazard threshold.</p></> : <p>No evaluated {selectedLayer.label.toLowerCase()} runs are available for regional comparison yet.</p> : <p>{selectedLayer.label} alerts are unavailable because this hazard is not modelled in the current system.</p>}
+        </section>
         <div className="india-map-attribution">LGD state boundary layer · 2024 snapshot via BharAtlas · research visualization, not a legal boundary reference.</div>
       </div>
 

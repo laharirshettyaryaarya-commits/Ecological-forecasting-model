@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
-import { ArrowUpRight, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSun, Compass, LoaderCircle, LocateFixed, MapPin, Search, ShieldAlert, Sun, Waves, Wind } from 'lucide-react'
+import { ArrowUpRight, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSun, Compass, LoaderCircle, LocateFixed, MapPin, Search, ShieldAlert, Snowflake, Sun, Waves, Wind } from 'lucide-react'
 
 type Hour = {
   time: string
@@ -12,12 +12,12 @@ type Hour = {
   precipitationChance: number | null
   weatherCode: number | null
 }
-type Daily = { date: string; rain: number | null; rainChance: number | null; gust: number | null; weatherCode: number | null }
+type Daily = { date: string; rain: number | null; rainChance: number | null; gust: number | null; snowfall: number | null; weatherCode: number | null }
 type CelestialContext = { lunarPhase?: { phase: string; illuminationPct: number } | null; planets?: Array<{ name: string; dailyMotionDeg: number | null }> }
 type Forecast = { location: string; timezone: string; rows: Hour[]; days: Daily[]; waveHeight: number | null; celestial: CelestialContext | null; updatedAt: string }
 type GeocodingResult = { name: string; admin1?: string; country?: string; latitude: number; longitude: number; timezone?: string }
 type GeocodingResponse = { results?: GeocodingResult[] }
-type WeatherResponse = { hourly?: { time?: string[]; temperature_2m?: number[]; relative_humidity_2m?: number[]; wind_speed_10m?: number[]; wind_direction_10m?: number[]; precipitation_probability?: number[]; weather_code?: number[] }; daily?: { time?: string[]; precipitation_sum?: number[]; precipitation_probability_max?: number[]; wind_gusts_10m_max?: number[]; weather_code?: number[] } }
+type WeatherResponse = { hourly?: { time?: string[]; temperature_2m?: number[]; relative_humidity_2m?: number[]; wind_speed_10m?: number[]; wind_direction_10m?: number[]; precipitation_probability?: number[]; weather_code?: number[] }; daily?: { time?: string[]; precipitation_sum?: number[]; precipitation_probability_max?: number[]; wind_gusts_10m_max?: number[]; snowfall_sum?: number[]; weather_code?: number[] } }
 type MarineResponse = { hourly?: { wave_height?: number[] } }
 
 function describeWeather(code: number | null) {
@@ -67,7 +67,7 @@ export default function HourlyWeatherForecast() {
     const params = new URLSearchParams({
       latitude: String(place.latitude), longitude: String(place.longitude), timezone, forecast_days: '7', wind_speed_unit: 'kmh',
       hourly: 'temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation_probability,weather_code',
-      daily: 'precipitation_sum,precipitation_probability_max,wind_gusts_10m_max,weather_code',
+      daily: 'precipitation_sum,precipitation_probability_max,wind_gusts_10m_max,snowfall_sum,weather_code',
     })
     const weatherUrl = new URL('https://api.open-meteo.com/v1/forecast')
     weatherUrl.search = params.toString()
@@ -100,6 +100,7 @@ export default function HourlyWeatherForecast() {
       rain: weather.daily?.precipitation_sum?.[index] ?? null,
       rainChance: weather.daily?.precipitation_probability_max?.[index] ?? null,
       gust: weather.daily?.wind_gusts_10m_max?.[index] ?? null,
+      snowfall: weather.daily?.snowfall_sum?.[index] ?? null,
       weatherCode: weather.daily?.weather_code?.[index] ?? null,
     }))
     setForecast({
@@ -161,8 +162,9 @@ export default function HourlyWeatherForecast() {
     const date = new Date(`${day.date}T12:00:00`)
     const label = new Intl.DateTimeFormat('en', { timeZone: forecast.timezone, weekday: 'short', month: 'short', day: 'numeric' }).format(date)
     const items = []
-    if (day.rain !== null && day.rain >= 50) items.push({ kind: 'rain', title: 'Heavy rainfall screening', detail: `${day.rain.toFixed(1)} mm forecast · ${label}`, Icon: CloudRain })
+    if (day.rain !== null && day.rain >= 50) items.push({ kind: 'rain', title: 'Heavy rain · flood-awareness watch', detail: `${day.rain.toFixed(1)} mm forecast · ${label} · flood probability is not modelled`, Icon: CloudRain })
     if (day.gust !== null && day.gust >= 60) items.push({ kind: 'wind', title: 'Strong gust screening', detail: `${Math.round(day.gust)} km/h gusts · ${label}`, Icon: Wind })
+    if (day.snowfall !== null && day.snowfall >= 10) items.push({ kind: 'snow', title: 'Heavy snowfall screening', detail: `${day.snowfall.toFixed(1)} cm forecast · ${label}`, Icon: Snowflake })
     if (isThunderstorm(day.weatherCode)) items.push({ kind: 'storm', title: 'Thunderstorm signal', detail: `Thunderstorm conditions in model · ${label}`, Icon: CloudLightning })
     if (day.rainChance !== null && day.rainChance >= 70 && day.rain !== null && day.rain < 50) items.push({ kind: 'rain', title: 'Rain likely', detail: `${Math.round(day.rainChance)}% daily chance · ${label}`, Icon: CloudRain })
     return items
@@ -192,8 +194,8 @@ export default function HourlyWeatherForecast() {
       <div className="hourly-location-line"><MapPin size={14}/><b>{forecast.location}</b><span>{forecast.timezone.replaceAll('_', ' ')}</span></div>
       <section className="hazard-watch" aria-labelledby="hazard-watch-title">
         <div className="hazard-watch-heading"><div><span className="research-eyebrow">NEXT 7 DAYS · MODEL-BASED SCREENING</span><h4 id="hazard-watch-title">Weather alerts to watch</h4></div><ShieldAlert size={17} aria-hidden="true"/></div>
-        {alerts.length ? <div className="hazard-alert-list">{alerts.map((alert, index) => <div className={`hazard-alert hazard-${alert.kind}`} key={`${alert.kind}-${alert.detail}-${index}`}><alert.Icon size={16} aria-hidden="true"/><span><b>{alert.title}</b><small>{alert.detail}</small></span></div>)}</div> : <p className="hazard-clear">No heavy-rain, strong-gust, or thunderstorm screening signals in this model window.</p>}
-        <p className="hourly-forecast-caveat">Screening thresholds are research indicators, not locally calibrated or official warnings. Flood, cyclone and tsunami warnings require dedicated operational models and authorities.</p>
+        {alerts.length ? <div className="hazard-alert-list">{alerts.map((alert, index) => <div className={`hazard-alert hazard-${alert.kind}`} key={`${alert.kind}-${alert.detail}-${index}`}><alert.Icon size={16} aria-hidden="true"/><span><b>{alert.title}</b><small>{alert.detail}</small></span></div>)}</div> : <p className="hazard-clear">No heavy-rain, snowfall, strong-gust, or thunderstorm screening signals in this model window.</p>}
+        <p className="hourly-forecast-caveat">Initial screens use ≥10 cm/day snowfall and ≥50 mm/day rainfall; these are research indicators, not locally calibrated or official warnings. Flood probability is not forecast—heavy rain is shown only as a flood-awareness cue. Follow local authorities for official alerts.</p>
       </section>
       <div className="forecast-context-grid" aria-label="Ocean and sky context">
         <div className="forecast-context-card"><Waves size={15}/><span><b>Ocean context</b><small>{forecast.waveHeight === null ? 'Wave model unavailable for this location' : `Significant wave height ${forecast.waveHeight.toFixed(1)} m`}</small><small>Waves are not tide, storm surge, or tsunami forecasts.</small></span></div>
