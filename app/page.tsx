@@ -19,8 +19,8 @@ const stations = [
 ]
 const chartValues = [22, 27, 24, 35, 29, 45, 39, 52, 44, 60, 49, 68, 57, 77, 62, 72, 59, 85, 68, 78, 57, 68, 49, 60, 44, 55, 37, 49, 31, 42, 26, 38, 20, 33, 17, 27, 13, 24, 10, 18]
 
-function Card({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return <section className={`glass-card ${className}`}>{children}</section>
+function Card({ children, className = '', id }: { children: React.ReactNode; className?: string; id?: string }) {
+  return <section id={id} className={`glass-card ${className}`}>{children}</section>
 }
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return <div className="section-label">{children}</div>
