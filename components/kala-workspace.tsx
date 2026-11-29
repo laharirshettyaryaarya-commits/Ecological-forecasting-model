@@ -171,6 +171,7 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
   const [activeRun, setActiveRun] = useState<ModelRun | null>(null)
   const [ephemerisDate, setEphemerisDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [ephemeris, setEphemeris] = useState<EphemerisResponse | null>(null)
+  const [selectedPlanetName, setSelectedPlanetName] = useState<string | null>(null)
   const [cropThreshold, setCropThreshold] = useState(12)
   const [crop, setCrop] = useState('Paddy')
 
@@ -183,6 +184,7 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
     ? activeRun.forecast.find((point) => point.value >= cropThreshold && point.value <= 50)?.date ?? null
     : null, [activeRun, cropThreshold])
   const chartData = useMemo(() => activeRun?.forecast.map((point) => ({ ...point, band: Math.max(0, point.upper - point.lower) })) ?? [], [activeRun])
+  const selectedPlanet = ephemeris?.planets.find((planet) => planet.name === selectedPlanetName) ?? ephemeris?.planets[0]
 
   async function autoTrainAfterInsert(dataset: Dataset) {
     const related = [dataset, ...(datasets.filter((item) => item.stateCode === dataset.stateCode && selectedIds.includes(item.id)))]
@@ -448,7 +450,26 @@ const rightAscensionFormat = (degrees: number) => {
       <div className="ephemeris-panel">
         <div className="ephemeris-controls"><div className="ephemeris-source"><div className="source-icon source-icon-gold"><Satellite size={17}/></div><div><b>JPL Horizons API</b><span>Live positions · geometric vectors · Earth-centered</span></div></div><label className="research-field ephemeris-date"><span>UTC CALENDAR DATE</span><input type="date" value={ephemerisDate} onChange={(event) => setEphemerisDate(event.target.value)}/></label><button className="research-button" type="button" onClick={queryEphemeris} disabled={pending !== null}>{pending === 'ephemeris' ? <LoaderCircle size={14} className="spin"/> : <Satellite size={14}/>} Fetch positions</button></div>
         {ephemeris ? <>
-          <div className="planetary-grid">{ephemeris.planets.map((planet) => <article className="planetary-card" key={planet.name}><img className="planetary-photo" src={NASA_PLANET_IMAGES[planet.name]?.src} alt={NASA_PLANET_IMAGES[planet.name]?.alt ?? `NASA visual reference for ${planet.name}`} loading="lazy"/><span>{planet.name}</span><b>{positionFormat(planet.longitudeDeg)}</b><small>Ecliptic latitude {planet.latitudeDeg.toFixed(2)}° · distance {planet.distanceAu.toFixed(3)} AU</small><small>J2000 sky RA {rightAscensionFormat(planet.rightAscensionDeg)} · Dec {planet.declinationDeg.toFixed(2)}°</small><small className="planet-motion">Daily longitude {planet.dailyMotionDeg === null ? 'unavailable' : `${planet.dailyMotionDeg >= 0 ? '+' : ''}${planet.dailyMotionDeg.toFixed(3)}°`} {planet.dailyMotionDeg !== null && (planet.dailyMotionDeg < -0.01 ? '· retrograde' : '· direct')}</small></article>)}</div>
+          <div className="planetary-grid" role="group" aria-label="Select a planet to inspect its sky position">
+            {ephemeris.planets.map((planet) => <button className={`planetary-card ${selectedPlanet?.name === planet.name ? 'planetary-card-selected' : ''}`} key={planet.name} type="button" aria-pressed={selectedPlanet?.name === planet.name} onClick={() => setSelectedPlanetName(planet.name)}>
+              <img className="planetary-photo" src={NASA_PLANET_IMAGES[planet.name]?.src} alt={NASA_PLANET_IMAGES[planet.name]?.alt ?? `NASA visual reference for ${planet.name}`} loading="lazy"/>
+              <span>{planet.name}</span><b>{positionFormat(planet.longitudeDeg)}</b>
+              <small>Ecliptic latitude {planet.latitudeDeg.toFixed(2)}° · distance {planet.distanceAu.toFixed(3)} AU</small>
+              <small>J2000 sky RA {rightAscensionFormat(planet.rightAscensionDeg)} · Dec {planet.declinationDeg.toFixed(2)}°</small>
+              <small className="planet-motion">Daily longitude {planet.dailyMotionDeg === null ? 'unavailable' : `${planet.dailyMotionDeg >= 0 ? '+' : ''}${planet.dailyMotionDeg.toFixed(3)}°`} {planet.dailyMotionDeg !== null && (planet.dailyMotionDeg < -0.01 ? '· retrograde' : '· direct')}</small>
+            </button>)}
+          </div>
+          {selectedPlanet && <article className="planet-detail-panel" aria-live="polite">
+            <div className="planet-detail-heading"><div><span className="research-eyebrow">SELECTED BODY · JPL HORIZONS</span><h3>{selectedPlanet.name} in the sky</h3></div><span className="planet-detail-date">{ephemeris.date} UTC</span></div>
+            <p>Geocentric position and apparent daily direction for the selected date.</p>
+            <div className="planet-detail-grid">
+              <div><span>ECLIPTIC LONGITUDE</span><b>{positionFormat(selectedPlanet.longitudeDeg)}</b><small>J2000 ecliptic frame</small></div>
+              <div><span>DAILY MOTION</span><b>{selectedPlanet.dailyMotionDeg === null ? 'Unavailable' : `${selectedPlanet.dailyMotionDeg >= 0 ? '+' : ''}${selectedPlanet.dailyMotionDeg.toFixed(4)}° / day`}</b><small>{selectedPlanet.dailyMotionDeg === null ? 'No motion value returned' : selectedPlanet.dailyMotionDeg < -0.01 ? 'Apparent retrograde direction' : 'Apparent direct direction'}</small></div>
+              <div><span>SKY COORDINATES</span><b>RA {rightAscensionFormat(selectedPlanet.rightAscensionDeg)}</b><small>Declination {selectedPlanet.declinationDeg.toFixed(3)}°</small></div>
+              <div><span>EARTH DISTANCE</span><b>{selectedPlanet.distanceAu.toFixed(4)} AU</b><small>Ecliptic latitude {selectedPlanet.latitudeDeg.toFixed(3)}°</small></div>
+            </div>
+            <p className="planet-detail-note">“Retrograde” describes the apparent geocentric motion against the background sky; it is not a reversal of the planet&apos;s orbit. Positions are observational context, not a weather or hazard signal.</p>
+          </article>}
           <div className="lunar-row"><MoonIcon/><div><b>{ephemeris.lunarPhase?.phase ?? 'Lunar phase unavailable'}</b><span>{ephemeris.lunarPhase ? `${ephemeris.lunarPhase.illuminationPct.toFixed(1)}% illuminated · ${ephemeris.lunarPhase.elongationDeg.toFixed(1)}° elongation` : '—'}</span></div><div className="node-readout">{ephemeris.lunarNodes.map((node) => <span key={node.name}>{node.name.split(' ')[0]} <b>{positionFormat(node.longitudeDeg)}</b></span>)}</div></div>
           {ephemeris.lunarPhase && <div className="tradition-tide-grid">
             <article className="tradition-panel"><span className="research-eyebrow">INDIAN SKY-CALENDAR LENS · OBSERVATIONAL</span><b>Tithi {Math.floor(ephemeris.lunarPhase.elongationDeg / 12) + 1} of 30</b><span>Computed as each 12° step in Sun–Moon elongation; the 15-step waxing and waning halves are traditional lunar-calendar divisions. This is a geometric teaching aid, not a complete regional pañcāṅga calculation.</span><small>Indian timekeeping traditions also used the Sun’s shadow (śaṅku/gnomon) and water clocks (ghaṭī); observing nakṣatra and lunar phases provided calendar context. Methods varied by text, place, and era.</small><small>Surya Siddhānta and later jyotiṣa traditions model celestial cycles mathematically. Their historical methods can be compared with modern ephemerides; Purāṇic narratives are cultural texts, not instrument-calibrated weather records.</small></article>
