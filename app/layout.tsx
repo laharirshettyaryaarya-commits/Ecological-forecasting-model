@@ -4,8 +4,8 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'KALA-CHAKRA — Coastal Climate Research',
-  description: 'An experimental India-wide climate research dashboard combining dated weather and tide observations, NASA JPL Horizons context, validated model runs, and state-level coastal coverage.',
+  title: 'KALA-CHAKRA — Navagraha & Coastal Climate Research',
+  description: 'Explore live NASA JPL planetary positions, Navagraha traditions, Indian coastal observations, and research forecasts across regional India.',
   generator: 'v0.app',
   icons: {
     icon: [
