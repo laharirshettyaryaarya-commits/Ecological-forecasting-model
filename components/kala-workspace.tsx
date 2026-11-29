@@ -134,7 +134,6 @@ function CoastalTelemetryPlot({ state, selectedStation, onSelect }: { state: Coa
         <text x="48" y="135" fill="#ffd18a" fontSize="8" letterSpacing="1.4">NETWORK MIDLINE</text>
         {nodes.length > 1 && <polyline className="telemetry-route" points={path} fill="none" stroke="url(#telemetry-route)" strokeOpacity=".84" strokeWidth="2" strokeDasharray="5 7"/>}
         {nodes.map((node, index) => { const { x, y } = point(node.longitude, node.latitude); const active = selectedStation === node.name; const color = node.kind === 'inland' ? '#ffad70' : ['#5eead4', '#53c8ff', '#b9a1ff', '#ff83b5'][index % 4]; return <g key={node.name} className="telemetry-node" role="button" tabIndex={0} aria-label={`Select ${node.name}, ${node.latitude.toFixed(4)} degrees north, ${node.longitude.toFixed(4)} degrees east`} aria-pressed={active} onClick={() => onSelect(node.name)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(node.name) } }}>
-          <title>{node.name} · {node.district} · {node.kind === 'inland' ? 'Inland station' : 'Coastal station'}</title>
           <circle className="telemetry-node-halo" cx={x} cy={y} r={active ? 18 : 14} fill={active ? '#ffc46e' : color} fillOpacity={active ? '.28' : '.12'} stroke={active ? '#ffe1a3' : color} strokeOpacity=".92"/>
           <circle cx={x} cy={y} r={active ? 5 : 4} fill={active ? '#fff0b7' : color} filter="url(#telemetry-glow)"/>
           <text x={x + 14} y={y - 10} fill={active ? '#ffe1a3' : color} fontSize="10" fontWeight="600">{node.name}</text>
