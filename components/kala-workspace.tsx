@@ -89,6 +89,7 @@ function CoastalTelemetryPlot({ state, selectedStation, onSelect }: { state: Coa
 
   return <div className="coastal-telemetry-panel">
     <div className="telemetry-panel-head"><div><span className="research-eyebrow">TACTICAL STATION VIEW · {state.coast.toUpperCase()}</span><b>{state.name} observation network</b></div><span className="telemetry-live"><i/> COORDINATES ACTIVE</span></div>
+    <div className="telemetry-hud-bar"><span>PROJECT SHASTRA PLOT</span><span><i/> STATUS · VISUAL PREVIEW</span></div>
     <div className="telemetry-plot-wrap">
       <div className="telemetry-coordinate telemetry-coordinate-top"><span>{maxLongitude.toFixed(2)}° E</span><span>{((maxLongitude + minLongitude) / 2).toFixed(2)}° E</span><span>{minLongitude.toFixed(2)}° E</span></div>
       <svg className="telemetry-plot" viewBox="0 0 660 270" role="img" aria-label={`${state.name} station coordinate plot, ${nodes.length} monitoring nodes. Select a point for station details.`}>
@@ -109,6 +110,7 @@ function CoastalTelemetryPlot({ state, selectedStation, onSelect }: { state: Coa
       <div className="telemetry-coordinate telemetry-coordinate-side"><span>{maxLatitude.toFixed(2)}° N</span><span>{minLatitude.toFixed(2)}° N</span></div>
     </div>
     <div className="telemetry-panel-foot"><span><i className="legend-cyan"/> Monitoring node</span><span><i className="legend-gold"/> Selected station</span><span className="telemetry-count">{nodes.length.toString().padStart(2, '0')} REGISTERED NODES</span></div>
+    <div className="telemetry-stage-line" aria-label="Stage 2 of 11, geography plot"><span>STAGE 02 / 11 · GEOGRAPHY PLOT</span><i aria-hidden="true"><b/></i><span>SCHEMATIC</span></div>
   </div>
 }
 

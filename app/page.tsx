@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import Image from 'next/image'
+import OrbitalHeroArt from '../components/orbital-hero-art'
 import { Activity, ArrowDownRight, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleHelp, CloudRain, Compass, Crosshair, Database, Droplets, FlaskConical, Globe2, Layers3, LocateFixed, MapPin, Menu, Moon, Orbit, Radio, RefreshCw, Satellite, Search, Settings2, ShieldAlert, Sun, Waves, Wind, X } from 'lucide-react'
 
 const cities = [
@@ -82,6 +82,7 @@ function Astrolabe({ day }: { day: number }) {
 function KarnatakaMap({ active, onSelect }: { active: string; onSelect: (name: string) => void }) {
   return <div className="map-shell">
     <div className="map-grid" />
+    <div className="map-hud-top"><span>PROJECT SHASTRA PLOT</span><span><i/> STATUS · VISUAL PREVIEW</span></div>
     <svg className="map-land" viewBox="0 0 580 450" role="img" aria-label="Schematic Karnataka weather node map">
       <defs><linearGradient id="land" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#162d32"/><stop offset="1" stopColor="#18202c"/></linearGradient><filter id="mapGlow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
       <path d="M142 28 222 46 255 73 329 85 350 127 402 142 412 178 445 193 431 230 455 267 429 305 421 349 383 381 371 422 334 435 312 413 277 420 255 391 218 399 194 371 159 380 145 349 123 330 131 296 108 266 121 235 103 211 116 178 107 147 126 119 115 91 137 68Z" fill="url(#land)" stroke="#718074" strokeOpacity=".52" strokeWidth="1.5"/>
@@ -94,7 +95,7 @@ function KarnatakaMap({ active, onSelect }: { active: string; onSelect: (name: s
       <text x="302" y="76" fill="#718579" fontSize="8" letterSpacing="2">KARNATAKA</text>
       {stations.map((s) => <g key={s.name} onClick={() => onSelect(s.name)} className="map-node" role="button" tabIndex={0} aria-label={`Select ${s.name}`} onKeyDown={(e) => { if (e.key === 'Enter') onSelect(s.name) }}><circle cx={s.x * 5.8} cy={s.y * 4.5} r={active === s.name ? 13 : 9} fill={active === s.name ? '#f5a623' : '#00f0ff'} fillOpacity=".13" stroke={active === s.name ? '#f5a623' : '#00e5ed'} strokeOpacity=".6"/><circle cx={s.x * 5.8} cy={s.y * 4.5} r="3.3" fill={active === s.name ? '#ffcb6b' : '#65faff'} filter="url(#mapGlow)"/><text x={s.x * 5.8 + 12} y={s.y * 4.5 - 5} fill="#e3e9e8" fontSize="10" fontWeight="600">{s.name}</text></g>)}
     </svg>
-    <div className="map-status"><span className="live-dot"/> GRAPH NETWORK <span className="status-divider"/> 05 NODES <span className="status-divider"/> 04 ACTIVE EDGES</div>
+    <div className="map-status"><div className="map-stage-copy"><small>STAGE 02 / 11</small><b>GEOGRAPHY PLOT</b></div><div className="map-stage-meter" aria-hidden="true"><span/></div><div className="map-network-status"><span className="live-dot"/> GRAPH NETWORK <i/> 05 NODES <i/> 04 ACTIVE EDGES</div></div>
     <div className="map-legend"><span><i className="legend-cyan"/> Coastal station</span><span><i className="legend-gold"/> Selected node</span></div>
     <button className="map-control" aria-label="Center map"><LocateFixed size={15}/></button>
   </div>
@@ -148,8 +149,8 @@ export default function Page() {
       {showNotice && <div className="notice-pop"><b>Regional watch</b><p>Illustrative coastal advisory active for {selected.name}. Forecasts are demo telemetry.</p><button onClick={() => setShowNotice(false)}>Dismiss</button></div>}
       <div className="content-wrap">
         <section className="editorial-hero" aria-labelledby="editorial-hero-title">
-          <div className="editorial-copy"><span className="editorial-kicker">FIELD NOTES · COASTAL OBSERVATORY / 01</span><h2 id="editorial-hero-title">Earth, in <em>rhythm.</em></h2><p>Read the coast through weather, tides, and living seasons. A shared studio for observing patterns and testing ideas.</p><a href="/workspace/coastal-states" className="editorial-link">Explore the coast <span aria-hidden="true">↗</span></a></div>
-          <div className="editorial-art"><Image src="/golden-pear-study.png" alt="A luminous golden pear floating above a blue tidal pool in a classical still-life painting" width={1200} height={720} priority/><span className="art-caption">STUDY 01 <i/> THE LIVING COAST</span></div>
+          <div className="editorial-copy"><span className="editorial-kicker">CELESTIAL OBSERVATORY · FIELD STUDY / 01</span><h2 id="editorial-hero-title">The sky, in <em>motion.</em></h2><p>Trace planetary geometry alongside the coasts and climate signals shaping this research.</p><a href="/workspace/jpl-positions" className="editorial-link">Explore planetary data <span aria-hidden="true">↗</span></a></div>
+          <div className="editorial-art"><OrbitalHeroArt/><span className="art-caption">SOLAR SYSTEM <i/> ILLUSTRATIVE ORBITS · NOT TO SCALE</span></div>
         </section>
         <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/> INDIAN COASTAL OBSERVATORY <span className="eyebrow-line"/></div><h1>Research <em>overview.</em></h1><p>Connect environmental histories and test the signals behind regional forecasts.</p></div><div className="heading-actions"><button className="outline-button" onClick={updateTime}><RefreshCw size={14}/> Refresh signals</button><button className="period-button"><CalendarDays size={14}/> Jun 2026 <ChevronDown size={13}/></button></div></div>
         <div className="data-banner"><div className="banner-icon"><CircleHelp size={15}/></div><span><b>Overview cards are illustrative sample values.</b> Use the research workspace below for NASA POWER observations, live JPL Horizons positions, uploaded histories and evaluated model runs. Forecasts are not official warnings.</span><button onClick={() => setShowNotice(!showNotice)} aria-label="Dismiss note"><X size={14}/></button></div>
