@@ -74,7 +74,7 @@ const LAYERS: LayerDefinition[] = [
   { id: 'seasonal', label: 'Seasonal outlook', icon: CalendarDays, explanation: 'The current neural model produces 3–14 day forecasts. A months-ahead monsoon outlook needs a separate seasonal model and out-of-sample validation.' },
 ]
 
-const COLORS = { low: '#39c9d6', mid: '#edb84d', high: '#f17a69', coastal: '#16404b', inland: '#172433', empty: '#101a27' }
+const COLORS = { low: '#56c9b2', mid: '#e8b86a', high: '#e77970', coastal: '#1c4148', inland: '#1a2c35', empty: '#101c24' }
 
 function normalizeName(value: string) {
   return value.trim().toLowerCase().replace(/[^a-z]/g, '')
@@ -183,7 +183,7 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
             },
           },
           layers: [
-            { id: 'ocean', type: 'background', paint: { 'background-color': '#04111d' } },
+            { id: 'ocean', type: 'background', paint: { 'background-color': '#081a20' } },
             {
               id: 'state-fill',
               type: 'fill',
@@ -196,7 +196,7 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
               type: 'line',
               source: 'india-states',
               'source-layer': 'LGD_States',
-              paint: { 'line-color': '#58cbd8', 'line-width': 0.8, 'line-opacity': 0.58 },
+              paint: { 'line-color': '#78b8ab', 'line-width': 0.8, 'line-opacity': 0.58 },
             },
             {
               id: 'selected-state-outline',
