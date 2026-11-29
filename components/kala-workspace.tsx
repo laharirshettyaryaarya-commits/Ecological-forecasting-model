@@ -7,6 +7,7 @@ import { AlertTriangle, ArrowDownToLine, Atom, CalendarDays, Check, ChevronDown,
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { COASTAL_STATES, type CoastalState } from '@/lib/kala/regions'
 import IndiaRiskExplorer from '@/components/india-risk-explorer'
+import HourlyWeatherForecast from '@/components/hourly-weather-forecast'
 
 type Dataset = {
   id: string
@@ -485,6 +486,7 @@ const rightAscensionFormat = (degrees: number) => {
 
     <section className="research-section" id="forecast-chart">
       <SectionTitle number="05" eyebrow="OUT-OF-SAMPLE RESULTS · NOT AN ADVISORY" title="Forecasts with their uncertainty" detail="Model predictions are compared with unseen historical observations. Use independent operational forecasts for decisions." icon={Waves}/>
+      <HourlyWeatherForecast/>
       {activeRun ? <div className="results-panel">
         <div className="results-heading"><div><span className="research-eyebrow">{activeRun.regionName.toUpperCase()} · {targetLabel(activeRun.targetColumn).toUpperCase()}</span><h3>{activeRun.metrics.testStart} – {activeRun.metrics.testEnd} <span>· holdout</span></h3></div><button className="text-button" type="button" onClick={() => setActiveRun(null)}>Clear result</button></div>
         <div className="result-metrics"><div><span>HOLDOUT RMSE</span><b>{activeRun.metrics.rmse}</b><small>{targetLabel(activeRun.targetColumn)}</small></div><div><span>HOLDOUT MAE</span><b>{activeRun.metrics.mae}</b><small>{activeRun.metrics.holdoutSamples.toLocaleString()} unseen rows</small></div><div><span>HOLDOUT MSE</span><b>{activeRun.metrics.mse}</b><small>Squared target units</small></div><div><span>R² / NSE</span><b>{activeRun.metrics.r2.toFixed(3)}</b><small>Variance skill</small></div><div><span>PEARSON r</span><b>{activeRun.metrics.correlation.toFixed(3)}</b><small>Linear association</small></div><div><span>GRAPH NODES</span><b>{activeRun.metrics.stations}</b><small>{activeRun.metrics.graphEdges} edges · {activeRun.metrics.trainingSamples.toLocaleString()} fit rows</small></div></div>
