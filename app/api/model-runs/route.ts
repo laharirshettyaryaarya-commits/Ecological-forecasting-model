@@ -293,6 +293,31 @@ export async function POST(request: NextRequest) {
     if (records.length > 50_000) return NextResponse.json({ error: 'A single run supports up to 50,000 joined daily station observations.' }, { status: 413 })
     if (records.length < 120) return NextResponse.json({ error: `Only ${records.length} dated rows contain “${targetColumn}”. Upload more matched history; at least 120 target observations are required.` }, { status: 400 })
 
+    let celestialHistoryNote = ''
+    const hasUploadedCelestialHistory = records.some((record) => Object.keys(record.values).some((key) => celestialPattern.test(key)))
+    if (body.includeCelestial && !hasUploadedCelestialHistory) {
+      const dates = [...new Set(records.map((record) => record.date))].sort()
+      const firstDate = dates[0]
+      const lastDate = dates.at(-1)
+      const historyDays = firstDate && lastDate ? Math.round((Date.parse(`${lastDate}T00:00:00Z`) - Date.parse(`${firstDate}T00:00:00Z`)) / 86400000) : 0
+      if (firstDate && historyDays <= 365) {
+        try {
+          const historicalSeries = await fetchPlanetarySeries(firstDate, historyDays + 1)
+          records.forEach((record) => {
+            const dayIndex = Math.round((Date.parse(`${record.date}T00:00:00Z`) - Date.parse(`${firstDate}T00:00:00Z`)) / 86400000)
+            for (const [planet, longitudes] of historicalSeries) {
+              const longitude = longitudes[dayIndex]
+              if (Number.isFinite(longitude)) record.values[`${planet}_longitude_deg`] = longitude
+            }
+          })
+        } catch {
+          celestialHistoryNote = 'NASA JPL historical ephemeris could not be loaded for this run; include ephemeris columns in the selected CSVs and retry the comparison.'
+        }
+      } else {
+        celestialHistoryNote = 'Automatic NASA JPL history is limited to one year per run; include ephemeris columns in the selected CSVs to compare a longer date range.'
+      }
+    }
+
     const { byLocation, graph, positions, samples, featureNames } = buildSamples(records, targetColumn, state.code)
     if (samples.length < 100) return NextResponse.json({ error: `Only ${samples.length} graph-temporal samples remain after creating 7-day lags. At least 100 are required.` }, { status: 400 })
     const celestialKeys = featureNames.filter((name) => celestialPattern.test(name.replace(/_(sin|cos)$/, '')))
@@ -323,7 +348,7 @@ export async function POST(request: NextRequest) {
     const correlation = totalSquares > 0 && predictionSquares > 0 ? covariance / Math.sqrt(totalSquares * predictionSquares) : 0
     const testStart = allSamples[split].date
 
-    let ablation: Record<string, number | string | boolean> = { available: false, reason: 'Upload historical ephemeris features to compare models with and without celestial inputs.' }
+    let ablation: Record<string, number | string | boolean> = { available: false, reason: celestialHistoryNote || 'Historical ephemeris features were not found, so the celestial comparison was not run.' }
     if (includeCelestial && celestialKeys.length) {
       const noCelestial = activeFeatureNames.filter((name) => !celestialPattern.test(name.replace(/_(sin|cos)$/, '')))
       const reducedX = allSamples.map((sample) => noCelestial.map((name) => sample.values[activeFeatureNames.indexOf(name)]))
