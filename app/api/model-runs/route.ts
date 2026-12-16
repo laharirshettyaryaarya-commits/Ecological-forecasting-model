@@ -7,7 +7,7 @@ import { db } from '@/lib/db'
 import { kalaDatasets, kalaModelRuns } from '@/lib/db/schema'
 import { canonicalHeader, numericValue, parseCsv, parseObservationDate } from '@/lib/kala/csv'
 import { fetchPlanetarySeries } from '@/lib/kala/ephemeris'
-import { COASTAL_STATES, SHARED_USER_ID, SHARED_WORKSPACE_ID } from '@/lib/kala/regions'
+import { INDIAN_REGIONS, isCoastalStation, SHARED_USER_ID, SHARED_WORKSPACE_ID } from '@/lib/kala/regions'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -94,7 +94,7 @@ function buildSamples(records: RecordRow[], targetColumn: string, stateCode: str
   for (const rows of byLocation.values()) rows.sort((a, b) => a.date.localeCompare(b.date))
 
   const locations = [...byLocation.keys()]
-  const region = COASTAL_STATES.find((state) => state.code === stateCode)
+  const region = INDIAN_REGIONS.find((state) => state.code === stateCode)
   const positions = new Map(locations.map((name) => {
     const fromData = records.find((row) => row.location === name && row.latitude !== undefined && row.longitude !== undefined)
     const fromCatalog = region?.nodes.find((node) => node.name.toLowerCase() === name.toLowerCase())
@@ -274,15 +274,16 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json() as { datasetIds?: string[]; stateCode?: string; regionName?: string; targetColumn?: string; forecastDays?: number; includeCelestial?: boolean }
     const ids = Array.isArray(body.datasetIds) ? [...new Set(body.datasetIds)].slice(0, 10) : []
-    const state = COASTAL_STATES.find((entry) => entry.code === body.stateCode)
+    const state = INDIAN_REGIONS.find((entry) => entry.code === body.stateCode)
     const targetColumn = String(body.targetColumn ?? '')
     const forecastDays = Number(body.forecastDays ?? 7)
     if (!state || !ids.length || ids.some((id) => !/^[0-9a-f-]{36}$/i.test(id)) || !targetOptions.has(targetColumn) || !Number.isInteger(forecastDays) || forecastDays < 3 || forecastDays > 14) {
-      return NextResponse.json({ error: 'Choose a coastal state, at least one dataset, a supported target, and a 3–14 day horizon.' }, { status: 400 })
+      return NextResponse.json({ error: 'Choose an Indian state or union territory, at least one dataset, a supported target, and a 3–14 day horizon.' }, { status: 400 })
     }
     const datasets = await db.select().from(kalaDatasets).where(and(inArray(kalaDatasets.id, ids), eq(kalaDatasets.workspaceId, SHARED_WORKSPACE_ID), eq(kalaDatasets.userId, SHARED_USER_ID)))
     if (datasets.length !== ids.length) return NextResponse.json({ error: 'One or more selected datasets are unavailable.' }, { status: 404 })
-    if (datasets.some((dataset) => dataset.stateCode !== state.code)) return NextResponse.json({ error: 'Run one coastal state at a time so the station graph uses the correct regional coordinates.' }, { status: 400 })
+    if (targetColumn === 'tide_m' && datasets.some((dataset) => !isCoastalStation(dataset.stateCode, dataset.regionName))) return NextResponse.json({ error: 'Tide forecasts require observations from listed coastal gauge stations. Weather model runs are supported across India.' }, { status: 400 })
+    if (datasets.some((dataset) => dataset.stateCode !== state.code)) return NextResponse.json({ error: 'Run one state or union territory at a time so the station graph uses the correct regional coordinates.' }, { status: 400 })
     if (datasets.reduce((total, dataset) => total + dataset.sizeBytes, 0) > 20 * 1024 * 1024) return NextResponse.json({ error: 'Select datasets totaling 20 MB or less for a single training run.' }, { status: 413 })
     const files = await Promise.all(datasets.map(async (dataset) => {
       const file = await get(dataset.blobPathname, { access: 'private' })

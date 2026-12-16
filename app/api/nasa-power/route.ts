@@ -11,8 +11,8 @@ export async function POST(request: NextRequest) {
   try {
     const { stateCode, station } = await request.json() as { stateCode?: string; station?: string }
     const state = getState(String(stateCode ?? ''))
-    const node = state?.nodes.find((candidate) => candidate.name === station && candidate.kind === 'coastal')
-    if (!state || !node) return NextResponse.json({ error: 'Choose a listed coastal station.' }, { status: 400 })
+    const node = state?.nodes.find((candidate) => candidate.name === station)
+    if (!state || !node) return NextResponse.json({ error: 'Choose a listed Indian region and station.' }, { status: 400 })
 
     const end = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10).replaceAll('-', '')
     const params = new URLSearchParams({

@@ -5,14 +5,14 @@ import useSWR from 'swr'
 import Link from 'next/link'
 import { Activity, Bell, CalendarDays, ChevronDown, Database, FlaskConical, MapPin, Menu, Orbit, Satellite, Search, Settings2, Waves, X } from 'lucide-react'
 import KalaWorkspace, { type WorkspaceSection } from '@/components/kala-workspace'
-import { COASTAL_STATES } from '@/lib/kala/regions'
+import { COASTAL_STATES, INDIAN_REGIONS } from '@/lib/kala/regions'
 
 type ModelRunSignal = { stateCode: string; targetColumn: string; forecast: Array<{ date: string; value: number }> }
 type ModelRunResponse = { runs: ModelRunSignal[] }
 
 const pages: Array<{ label: string; href: string; icon: typeof Activity; section?: WorkspaceSection }> = [
   { label: 'Overview', href: '/', icon: Activity },
-  { label: 'Coastal states', href: '/workspace/coastal-states', icon: MapPin, section: 'regions' },
+  { label: 'Regional coverage', href: '/workspace/coastal-states', icon: MapPin, section: 'regions' },
   { label: 'Dataset library', href: '/workspace/dataset-library', icon: Database, section: 'data' },
   { label: 'JPL positions', href: '/workspace/jpl-positions', icon: Orbit, section: 'ephemeris' },
   { label: 'ST-GNN lab', href: '/workspace/st-gnn-lab', icon: FlaskConical, section: 'pipeline' },
@@ -31,7 +31,7 @@ export default function DashboardDetailPage({ section, title, eyebrow, descripti
     return response.json() as Promise<ModelRunResponse>
   }, { refreshInterval: 30_000 })
   const regionalSignals = useMemo(() => ['precipitation_mm', 'tide_m'].flatMap((targetColumn) => {
-    const signals = COASTAL_STATES.flatMap((state) => {
+    const signals = (targetColumn === 'tide_m' ? COASTAL_STATES : INDIAN_REGIONS).flatMap((state) => {
       const run = modelRunData?.runs.find((item) => item.stateCode === state.code && item.targetColumn === targetColumn)
       const peak = run?.forecast.length ? run.forecast.reduce((current, point) => point.value > current.value ? point : current) : undefined
       return peak ? [{ stateName: state.name, targetColumn, value: peak.value, date: peak.date }] : []

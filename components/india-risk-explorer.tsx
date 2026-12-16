@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, CloudRain, MapPin, Orbit, ShieldAlert, Snowflake, Sun, Waves, Wind, type LucideIcon } from 'lucide-react'
 import type { ExpressionSpecification, FilterSpecification, Map as MapLibreMap, StyleSpecification } from 'maplibre-gl'
-import { COASTAL_STATES } from '@/lib/kala/regions'
+import { COASTAL_STATES, INDIAN_REGIONS, isCoastalRegion } from '@/lib/kala/regions'
 
 type RiskRun = {
   stateCode: string
@@ -97,15 +97,22 @@ function areaFromFeatureName(featureName: string) {
   return INDIA_ADMIN_AREAS.find((area) => normalizeName(area.featureName) === normalizeName(featureName))
 }
 
-function coastalStateForArea(area: AdminArea | undefined) {
+const AREA_REGION_CODES: Record<string, string> = {
+  'ANDAMAN & NICOBAR': 'AN',
+  'DADRA,NAGAR HAVELI,DAMAN & DIU': 'DN',
+}
+
+function regionForArea(area: AdminArea | undefined) {
   if (!area) return undefined
+  const code = AREA_REGION_CODES[area.featureName]
+  if (code) return INDIAN_REGIONS.find((region) => region.code === code)
   const name = normalizeName(area.label)
-  return COASTAL_STATES.find((state) => normalizeName(state.name) === name || (state.code === 'OD' && name === 'orissa'))
+  return INDIAN_REGIONS.find((region) => normalizeName(region.name) === name || (region.code === 'OD' && name === 'orissa'))
 }
 
 function areaForStateCode(code: string) {
-  const state = COASTAL_STATES.find((item) => item.code === code)
-  return state ? INDIA_ADMIN_AREAS.find((area) => coastalStateForArea(area)?.code === state.code) : undefined
+  const region = INDIAN_REGIONS.find((item) => item.code === code)
+  return region ? INDIA_ADMIN_AREAS.find((area) => regionForArea(area)?.code === region.code) : undefined
 }
 
 function latestRun(runs: RiskRun[], stateCode: string, targetColumn: string) {
@@ -118,7 +125,8 @@ function peakForecast(run: RiskRun | undefined) {
 }
 
 function fillExpression(runs: RiskRun[], layer: LayerDefinition): ExpressionSpecification {
-  const availableValues = COASTAL_STATES.flatMap((state) => {
+  const eligibleRegions = layer.targetColumn === 'tide_m' ? COASTAL_STATES : INDIAN_REGIONS
+  const availableValues = eligibleRegions.flatMap((state) => {
     if (!layer.targetColumn) return []
     const peak = peakForecast(latestRun(runs, state.code, layer.targetColumn))
     return peak && Number.isFinite(peak.value) ? [peak.value] : []
@@ -127,9 +135,10 @@ function fillExpression(runs: RiskRun[], layer: LayerDefinition): ExpressionSpec
   const pairs: string[] = []
 
   for (const area of INDIA_ADMIN_AREAS) {
-    const state = coastalStateForArea(area)
-    const peak = state && layer.targetColumn ? peakForecast(latestRun(runs, state.code, layer.targetColumn)) : undefined
-    const color = !state
+    const region = regionForArea(area)
+    const tideUnavailable = layer.targetColumn === 'tide_m' && region && !isCoastalRegion(region.code)
+    const peak = region && !tideUnavailable && layer.targetColumn ? peakForecast(latestRun(runs, region.code, layer.targetColumn)) : undefined
+    const color = !region || tideUnavailable
       ? COLORS.inland
       : !peak
         ? COLORS.coastal
@@ -166,14 +175,15 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
   }, [onSelectState])
 
   const selectedArea = useMemo(() => areaFromFeatureName(selectedAreaName) ?? INDIA_ADMIN_AREAS[15], [selectedAreaName])
-  const selectedCoastalState = coastalStateForArea(selectedArea)
+  const selectedRegion = regionForArea(selectedArea)
   const selectedLayer = LAYERS.find((layer) => layer.id === layerId) ?? LAYERS[0]
-  const selectedRun = selectedCoastalState && selectedLayer.targetColumn
-    ? latestRun(runs, selectedCoastalState.code, selectedLayer.targetColumn)
+  const selectedRun = selectedRegion && selectedLayer.targetColumn && (selectedLayer.targetColumn !== 'tide_m' || isCoastalRegion(selectedRegion.code))
+    ? latestRun(runs, selectedRegion.code, selectedLayer.targetColumn)
     : undefined
   const selectedPeak = peakForecast(selectedRun)
   const selectedTargetColumn = selectedLayer.targetColumn
-  const regionalSignals = selectedTargetColumn ? COASTAL_STATES.flatMap((state) => {
+  const rankingRegions = selectedTargetColumn === 'tide_m' ? COASTAL_STATES : INDIAN_REGIONS
+  const regionalSignals = selectedTargetColumn ? rankingRegions.flatMap((state) => {
     const peak = peakForecast(latestRun(runs, state.code, selectedTargetColumn))
     return peak && Number.isFinite(peak.value) ? [{ state, peak }] : []
   }).sort((a, b) => b.peak.value - a.peak.value).slice(0, 3) : []
@@ -259,7 +269,7 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
             const area = areaFromFeatureName(featureName)
             if (!area) return
             setSelectedAreaName(area.featureName)
-            const coastalState = coastalStateForArea(area)
+            const coastalState = regionForArea(area)
             if (coastalState) onSelectStateRef.current(coastalState.code)
           })
           createdMap.on('mouseenter', 'state-fill', () => { createdMap.getCanvas().style.cursor = 'pointer' })
@@ -330,16 +340,16 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
     const area = areaFromFeatureName(featureName)
     if (!area) return
     setSelectedAreaName(area.featureName)
-    const coastalState = coastalStateForArea(area)
-    if (coastalState) onSelectState(coastalState.code)
+    const region = regionForArea(area)
+    if (region) onSelectState(region.code)
   }
 
   return <section className="india-risk-explorer" aria-labelledby="india-risk-heading">
     <div className="india-risk-header">
       <div>
         <span className="india-risk-eyebrow"><span/> INDIA · STATE-LEVEL SIGNAL ATLAS</span>
-        <h3 id="india-risk-heading">The coast, <em>in context.</em></h3>
-        <p>Explore all 28 states and 8 union territories. Only trained, matching model runs appear as forecast color.</p>
+        <h3 id="india-risk-heading">Weather nationwide, <em>tides on the coast.</em></h3>
+        <p>Explore all 28 states and 8 union territories. Weather runs can cover every region; tide forecasts require coastal gauge observations. Only trained, matching runs are forecast signals.</p>
       </div>
       <span className="india-map-source-tag">36 ADMIN AREAS · LGD / 2024</span>
     </div>
@@ -379,11 +389,11 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
           <span className="india-map-coordinates india-map-coordinate-right">68°E — 97°E</span>
         </div>
         <div className="india-map-legend" aria-label="Five-step relative model signal scale">
-          <span><i className="india-legend-low"/> Low</span><span><i className="india-legend-lower-mid"/> Lower-mid</span><span><i className="india-legend-mid"/> Mid</span><span><i className="india-legend-upper-mid"/> Upper-mid</span><span><i className="india-legend-high"/> High</span><span className="india-legend-caption">Relative model values · no official alert threshold</span>
+          <span><i className="india-legend-low"/> Low</span><span><i className="india-legend-lower-mid"/> Lower-mid</span><span><i className="india-legend-mid"/> Mid</span><span><i className="india-legend-upper-mid"/> Upper-mid</span><span><i className="india-legend-high"/> High</span><span className="india-legend-caption">Dark shades have no matching run · colored values are relative, never official alert thresholds</span>
         </div>
         <section className="india-regional-watch" aria-labelledby="india-regional-watch-heading">
           <div className="india-regional-watch-heading"><div><span>REGIONAL SIGNAL WATCH</span><h4 id="india-regional-watch-heading">Highest modelled peaks</h4></div><ShieldAlert size={15} aria-hidden="true"/></div>
-          {selectedLayer.targetColumn ? regionalSignals.length ? <><div className="india-regional-watch-list">{regionalSignals.map(({ state, peak }, index) => <div className="india-regional-watch-row" key={state.code}><span className={`india-signal-rank india-signal-rank-${index + 1}`}>{index + 1}</span><div><b>{state.name}</b><small>{peak.value.toFixed(2)} {selectedLayer.unit} · {peak.date}</small></div><span className={`india-signal-tag india-signal-tag-${index + 1}`}>{index === 0 ? 'HIGHEST' : 'WATCH'}</span></div>)}</div><p>Relative ranking among saved coastal-state runs only; not an official alert or hazard threshold.</p></> : <p>No evaluated {selectedLayer.label.toLowerCase()} runs are available for regional comparison yet.</p> : <p>{selectedLayer.label} alerts are unavailable because this hazard is not modelled in the current system.</p>}
+          {selectedLayer.targetColumn ? regionalSignals.length ? <><div className="india-regional-watch-list">{regionalSignals.map(({ state, peak }, index) => <div className="india-regional-watch-row" key={state.code}><span className={`india-signal-rank india-signal-rank-${index + 1}`}>{index + 1}</span><div><b>{state.name}</b><small>{peak.value.toFixed(2)} {selectedLayer.unit} · {peak.date}</small></div><span className={`india-signal-tag india-signal-tag-${index + 1}`}>{index === 0 ? 'HIGHEST' : 'WATCH'}</span></div>)}</div><p>{'Relative ranking among saved ' + (selectedTargetColumn === 'tide_m' ? 'coastal' : 'Indian regional') + ' runs only; not an official alert or hazard threshold.'}</p></> : <p>No evaluated {selectedLayer.label.toLowerCase()} runs are available for regional comparison yet.</p> : <p>{selectedLayer.label} alerts are unavailable because this hazard is not modelled in the current system.</p>}
         </section>
         <div className="india-map-attribution">LGD state boundary layer · 2024 snapshot via BharAtlas · research visualization, not a legal boundary reference.</div>
       </div>
@@ -395,14 +405,14 @@ export default function IndiaRiskExplorer({ runs, selectedStateCode, onSelectSta
             {INDIA_ADMIN_AREAS.map((area) => <option key={area.featureName} value={area.featureName}>{area.label}</option>)}
           </select>
         </label>
-        <div className="india-selected-state"><span><MapPin size={13}/> SELECTED REGION</span><h4>{selectedArea.label}</h4><small>{selectedCoastalState ? `${selectedCoastalState.coast} · ${selectedCoastalState.nodes.length} listed coastal stations` : 'No station in the current coastal model graph'}</small></div>
+        <div className="india-selected-state"><span><MapPin size={13}/> SELECTED REGION</span><h4>{selectedArea.label}</h4><small>{selectedRegion ? `${selectedRegion.coast} · ${selectedRegion.nodes.length} listed regional weather point${selectedRegion.nodes.length === 1 ? '' : 's'}${isCoastalRegion(selectedRegion.code) ? ' · coastal tide gauges are region-specific' : ''}` : 'No regional station is listed'}</small></div>
 
         {selectedLayer.targetColumn ? selectedPeak ? <div className="india-forecast-readout">
           <span className="india-readout-label">MAX MODELLED {selectedLayer.label.toUpperCase()}</span>
           <b>{selectedPeak.value.toFixed(2)} <small>{selectedLayer.unit}</small></b>
           <span>Peak day · {selectedPeak.date}</span>
           <small>Horizon: {selectedRun?.forecast.length ?? 0} days · model RMSE {selectedRun?.metrics?.rmse ?? 'not reported'}</small>
-        </div> : <div className="india-no-run"><span>NO MATCHING MODEL RUN</span><p>{selectedCoastalState ? `Train a ${selectedLayer.label.toLowerCase()} model from this region’s dated observations to populate this layer.` : 'This region is visible for geographic context; the current ST-GNN graph is limited to listed coastal stations.'}</p></div> : <div className="india-no-run india-not-modelled"><span>NOT MODELLED HERE</span><p>{selectedLayer.explanation}</p>{layerId === 'tsunami' && <a href="https://incois.gov.in/" target="_blank" rel="noreferrer">Open INCOIS official source ↗</a>}</div>}
+        </div> : <div className="india-no-run"><span>NO MATCHING MODEL RUN</span><p>{selectedLayer.targetColumn === 'tide_m' && selectedRegion && !isCoastalRegion(selectedRegion.code) ? 'Tide forecasts need coastal tide-gauge observations and are limited to coastal regions. Weather imports and rainfall model runs are available for this state or union territory.' : selectedRegion ? `Import or upload dated ${selectedLayer.label.toLowerCase()} observations for this region, then train a matching model run to populate this layer.` : 'No station is listed for this region.'}</p></div> : <div className="india-no-run india-not-modelled"><span>NOT MODELLED HERE</span><p>{selectedLayer.explanation}</p>{layerId === 'tsunami' && <a href="https://incois.gov.in/" target="_blank" rel="noreferrer">Open INCOIS official source ↗</a>}</div>}
 
         <div className="india-data-bridge"><div className="india-bridge-icon"><Orbit size={15}/></div><div><b>Sky, sea &amp; tradition — separate signals</b><p>NASA JPL angles and lunar phase describe celestial geometry; tide gauges measure local water levels. Lunar cycles help explain spring-tide timing, while coast shape and weather govern local impacts. Purāṇic or pañcāṅga notes can be recorded as cultural context, not treated as validated forecast evidence. Planet images are visual references, never training data.</p></div></div>
       </aside>

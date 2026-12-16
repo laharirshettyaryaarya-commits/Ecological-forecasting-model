@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { Area, CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts'
 import { AlertTriangle, ArrowDownToLine, Atom, CalendarDays, Check, ChevronDown, CircleHelp, CloudDownload, Database, FileText, FlaskConical, Globe2, LoaderCircle, MapPin, Network, Orbit, Play, RefreshCw, Satellite, Trash2, Upload, Waves } from 'lucide-react'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
-import { COASTAL_STATES, type CoastalState } from '@/lib/kala/regions'
+import { INDIAN_REGIONS, isCoastalStation, type IndianRegion } from '@/lib/kala/regions'
 import IndiaRiskExplorer from '@/components/india-risk-explorer'
 import HourlyWeatherForecast from '@/components/hourly-weather-forecast'
 
@@ -68,6 +68,7 @@ function targetLabel(target: string) {
 }
 
 function autoTargetFor(category: string, datasets: Dataset[]) {
+  if (category === 'tides' && datasets.some((dataset) => !isCoastalStation(dataset.stateCode, dataset.regionName))) return undefined
   const preferred = category === 'tides'
     ? ['tide_m', 'sst_c', 'precipitation_mm']
     : category === 'crops'
@@ -85,9 +86,8 @@ function distanceKm(latitudeA: number, longitudeA: number, latitudeB: number, lo
   return 6371 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(Math.max(0, 1 - haversine)))
 }
 
-function nearestCoastalStation(latitude: number, longitude: number) {
-  const stations = COASTAL_STATES.flatMap((region) => region.nodes
-    .filter((node) => node.kind === 'coastal')
+function nearestRegionStation(latitude: number, longitude: number) {
+  const stations = INDIAN_REGIONS.flatMap((region) => region.nodes
     .map((node) => ({ region, node, distance: distanceKm(latitude, longitude, node.latitude, node.longitude) })))
   return stations.reduce((nearest, station) => station.distance < nearest.distance ? station : nearest)
 }
@@ -117,15 +117,15 @@ function angularSeparationDegrees(a: EphemerisResponse['planets'][number], b: Ep
   return Math.acos(Math.max(-1, Math.min(1, cosine))) / radians
 }
 
-function StatePicker({ selected, onSelect }: { selected: string; onSelect: (state: CoastalState) => void }) {
-  return <div className="coast-state-grid" role="group" aria-label="Select a coastal state">
-    {COASTAL_STATES.map((state) => <button key={state.code} className={`coast-state ${selected === state.code ? 'coast-state-active' : ''}`} type="button" aria-pressed={selected === state.code} onClick={() => onSelect(state)}>
+function StatePicker({ selected, onSelect }: { selected: string; onSelect: (state: IndianRegion) => void }) {
+  return <div className="coast-state-grid" role="group" aria-label="Select an Indian state or union territory">
+    {INDIAN_REGIONS.map((state) => <button key={state.code} className={`coast-state ${selected === state.code ? 'coast-state-active' : ''}`} type="button" aria-pressed={selected === state.code} onClick={() => onSelect(state)}>
       <span>{state.name}</span><small>{state.coast}</small>
     </button>)}
   </div>
 }
 
-function CoastalTelemetryPlot({ state, selectedStation, onSelect }: { state: CoastalState; selectedStation: string; onSelect: (name: string) => void }) {
+function CoastalTelemetryPlot({ state, selectedStation, onSelect }: { state: IndianRegion; selectedStation: string; onSelect: (name: string) => void }) {
   const nodes = state.nodes
   const longitudes = nodes.map((node) => node.longitude)
   const latitudes = nodes.map((node) => node.latitude)
@@ -202,7 +202,7 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
   const [cropThreshold, setCropThreshold] = useState(12)
   const [crop, setCrop] = useState('Paddy')
 
-  const state = COASTAL_STATES.find((item) => item.code === stateCode) ?? COASTAL_STATES[3]
+  const state = INDIAN_REGIONS.find((item) => item.code === stateCode) ?? INDIAN_REGIONS[3]
   const selectedStation = state.nodes.find((node) => node.name === station) ?? state.nodes[0]
   const datasets = useMemo(() => datasetResponse?.datasets ?? [], [datasetResponse?.datasets])
   const runs = useMemo(() => runResponse?.runs ?? [], [runResponse?.runs])
@@ -254,7 +254,7 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
         body: JSON.stringify({
           datasetIds: uniqueRelated.map((item) => item.id),
           stateCode: dataset.stateCode,
-          regionName: COASTAL_STATES.find((item) => item.code === dataset.stateCode)?.name ?? dataset.regionName,
+          regionName: INDIAN_REGIONS.find((item) => item.code === dataset.stateCode)?.name ?? dataset.regionName,
           targetColumn,
           forecastDays,
           includeCelestial,
@@ -273,15 +273,28 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
     }
   }
 
-  function setState(nextState: CoastalState) {
+  function selectStation(stationName: string, regionCode = stateCode) {
+    setStation(stationName)
+    if (!isCoastalStation(regionCode, stationName)) {
+      if (target === 'tide_m') setTarget('precipitation_mm')
+      if (category === 'tides') setCategory('weather')
+    }
+  }
+
+  function setState(nextState: IndianRegion) {
     setStateCode(nextState.code)
-    setStation(nextState.nodes[0]?.name ?? '')
-    setSelectedIds((current) => current.filter((id) => datasets.some((dataset) => dataset.id === id && dataset.stateCode === nextState.code && dataset.columns.includes(target))))
+    const initialStation = nextState.nodes[0]?.name ?? ''
+    setStation(initialStation)
+    if (!isCoastalStation(nextState.code, initialStation)) {
+      if (target === 'tide_m') setTarget('precipitation_mm')
+      if (category === 'tides') setCategory('weather')
+    }
+    setSelectedIds((current) => current.filter((id) => datasets.some((dataset) => dataset.id === id && dataset.stateCode === nextState.code && dataset.columns.includes(target === 'tide_m' && !isCoastalStation(nextState.code, initialStation) ? 'precipitation_mm' : target))))
     setNotice(null)
   }
 
   function selectMapState(code: string) {
-    const nextState = COASTAL_STATES.find((item) => item.code === code)
+    const nextState = INDIAN_REGIONS.find((item) => item.code === code)
     if (nextState) setState(nextState)
   }
 
@@ -339,16 +352,16 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
     }
 
     setPending('location')
-    setNotice({ kind: 'info', text: 'Waiting for location permission to find the nearest listed coastal station…' })
+    setNotice({ kind: 'info', text: 'Waiting for location permission to find the nearest listed Indian regional station…' })
     navigator.geolocation.getCurrentPosition((position) => {
-      const nearest = nearestCoastalStation(position.coords.latitude, position.coords.longitude)
+      const nearest = nearestRegionStation(position.coords.latitude, position.coords.longitude)
       setPending(null)
       if (nearest.distance > 1000) {
-        setNotice({ kind: 'error', text: 'Your location is more than 1,000 km from the cataloged coastal regions. Choose a region manually to use its NASA POWER station.' })
+        setNotice({ kind: 'error', text: 'Your location is more than 1,000 km from the listed Indian regions. Choose a region manually to use its NASA POWER point.' })
         return
       }
       setState(nearest.region)
-      setStation(nearest.node.name)
+      selectStation(nearest.node.name, nearest.region.code)
       setNotice({ kind: 'success', text: `Nearest station selected: ${nearest.node.name}, ${nearest.region.name}. Your precise location stays on this device; NASA receives only the catalog station coordinates.` })
     }, (error) => {
       setPending(null)
@@ -442,7 +455,7 @@ const rightAscensionFormat = (degrees: number) => {
       </div>
       <div className="research-hero-aside">
         <div className="shared-badge"><Globe2 size={15}/> SHARED WITH LINK HOLDERS</div>
-        <div className="research-stat"><span>9</span><small>coastal states</small></div>
+        <div className="research-stat"><span>{INDIAN_REGIONS.length}</span><small>states &amp; union territories</small></div>
         <div className="research-stat"><span>{datasets.length.toString().padStart(2, '0')}</span><small>shared datasets</small></div>
         <div className="research-stat"><span>{runs.length.toString().padStart(2, '0')}</span><small>saved model runs</small></div>
         <p>Uploads and experiment results are visible to everyone with this app link. Do not upload personal, confidential, or identifying data.</p>
@@ -470,14 +483,14 @@ const rightAscensionFormat = (degrees: number) => {
     </section>}
 
     {section === 'regions' && <section className="research-section" id="regions">
-      <SectionTitle number="01" eyebrow="INDIA · COASTAL OBSERVATION NETWORK" title="Explore India’s state signals" detail="Use the state map to inspect model coverage, rainfall and tide runs, and the observations still needed for other hazards." icon={MapPin}/>
+      <SectionTitle number="01" eyebrow="INDIA · REGIONAL OBSERVATION NETWORK" title="Explore India’s state signals" detail="Inspect all 36 states and union territories. Weather coverage is available nationwide; tide forecasts remain coastal and depend on gauge data." icon={MapPin}/>
       <IndiaRiskExplorer runs={runs} selectedStateCode={stateCode} onSelectState={selectMapState}/>
       <StatePicker selected={stateCode} onSelect={setState}/>
-      <CoastalTelemetryPlot state={state} selectedStation={selectedStation.name} onSelect={setStation}/>
+      <CoastalTelemetryPlot state={state} selectedStation={selectedStation.name} onSelect={selectStation}/>
       <div className="state-detail-strip">
         <div className="state-coast-mark"><Waves size={19}/></div>
         <div><b>{state.name}</b><span>{state.coast} · {state.nodes.length} listed observation nodes</span></div>
-        <label className="research-field station-select"><span>ACTIVE STATION</span><select value={selectedStation.name} onChange={(event) => setStation(event.target.value)} aria-label="Active station">
+        <label className="research-field station-select"><span>ACTIVE STATION</span><select value={selectedStation.name} onChange={(event) => selectStation(event.target.value)} aria-label="Active station">
           {state.nodes.map((node) => <option key={node.name} value={node.name}>{node.name} · {node.district} · {node.kind}</option>)}
         </select></label>
         <div className="coordinate-pair"><small>{selectedStation.latitude.toFixed(4)}° N</small><small>{selectedStation.longitude.toFixed(4)}° E</small></div>
@@ -488,11 +501,16 @@ const rightAscensionFormat = (degrees: number) => {
 
     {section === 'data' && <section className="research-section" id="data">
       <SectionTitle number="02" eyebrow="INGEST · VALIDATE · CATALOG" title="Bring the evidence together" detail="Import long-run weather observations or upload dated CSV files from tide gauges, crop records and JPL ephemerides." icon={Database}/>
+      <div className="import-location-controls">
+        <label className="research-field"><span>STATE OR UNION TERRITORY</span><select value={stateCode} onChange={(event) => { const region = INDIAN_REGIONS.find((item) => item.code === event.target.value); if (region) setState(region) }} aria-label="Region for data imports">{INDIAN_REGIONS.map((region) => <option key={region.code} value={region.code}>{region.name}</option>)}</select></label>
+        <label className="research-field"><span>NASA POWER POINT</span><select value={selectedStation.name} onChange={(event) => selectStation(event.target.value)} aria-label="NASA POWER point for data imports">{state.nodes.map((node) => <option key={node.name} value={node.name}>{node.name} · {node.district} · {node.kind}</option>)}</select></label>
+        <p>Weather imports use one catalog point in the selected region, not a full-region average. Tide-gauge datasets and tide forecasts are coastal only.</p>
+      </div>
       <div className="data-source-grid">
         <article className="source-card source-card-primary">
           <div className="source-icon source-icon-cyan"><CloudDownload size={18}/></div>
-          <div className="source-copy"><b>NASA POWER daily weather</b><span>Historical precipitation, air temperature and humidity · 1981 to latest available</span></div>
-          <button className="research-button research-button-cyan" type="button" onClick={importNasaPower} disabled={pending !== null || selectedStation.kind !== 'coastal'}>
+          <div className="source-copy"><b>NASA POWER daily weather</b><span>Representative regional point · precipitation, air temperature and humidity · 1981 to latest available</span></div>
+          <button className="research-button research-button-cyan" type="button" onClick={importNasaPower} disabled={pending !== null} aria-label={`Import NASA POWER daily weather for ${state.name} at ${selectedStation.name}`}>
             {pending === 'power' ? <LoaderCircle size={14} className="spin"/> : <CloudDownload size={14}/>} {hasStationHistory ? 'Refresh station history' : 'Import station'}
           </button>
         </article>
@@ -500,7 +518,7 @@ const rightAscensionFormat = (degrees: number) => {
           <div className="upload-panel-heading"><div><div className="research-eyebrow">USER-SUPPLIED OBSERVATIONS</div><b>Upload a dated CSV</b></div><span className="max-file-label">MAX 10 MB</span></div>
           <div className="upload-controls">
             <label className="research-field"><span>DATA TYPE</span><select value={category} onChange={(event) => setCategory(event.target.value)}>
-              <option value="weather">Weather / climate</option><option value="tides">Tides / sea level</option><option value="crops">Crop / soil records</option><option value="ephemeris">Historical ephemeris</option><option value="other">Other observations</option>
+              <option value="weather">Weather / climate</option><option value="tides" disabled={!isCoastalStation(state.code, selectedStation.name)}>Tides / sea level · coastal only</option><option value="crops">Crop / soil records</option><option value="ephemeris">Historical ephemeris</option><option value="other">Other observations</option>
             </select></label>
             <label className="research-field upload-file-field" htmlFor="dataset-file"><span>CSV FILE</span><span className={`file-drop ${file ? 'file-drop-ready' : ''}`}><FileText size={15}/><span>{file ? file.name : 'Choose a CSV file'}</span><Upload size={14}/></span><input id="dataset-file" type="file" accept=".csv,text/csv" onChange={handleFileChange}/></label>
             <button className="research-button" type="submit" disabled={pending !== null || !file}>{pending === 'upload' ? <LoaderCircle size={14} className="spin"/> : <Upload size={14}/>} Save to workspace</button>
@@ -516,7 +534,7 @@ const rightAscensionFormat = (degrees: number) => {
         {datasets.map((dataset) => <tr key={dataset.id}>
           <td><input type="checkbox" checked={selectedIds.includes(dataset.id)} onChange={() => toggleDataset(dataset.id)} aria-label={`Use ${dataset.name} for model training`}/></td>
           <td><div className="dataset-name"><b>{dataset.name}</b><span>{dataset.category} · {formatBytes(dataset.sizeBytes)}</span></div></td>
-          <td>{dataset.regionName}<small className="table-subline">{COASTAL_STATES.find((item) => item.code === dataset.stateCode)?.name ?? dataset.stateCode}</small></td>
+          <td>{dataset.regionName}<small className="table-subline">{INDIAN_REGIONS.find((item) => item.code === dataset.stateCode)?.name ?? dataset.stateCode}</small></td>
           <td>{dataset.dateStart ?? '—'}<small className="table-subline">to {dataset.dateEnd ?? '—'}</small></td>
           <td>{dataset.rowCount.toLocaleString()}</td>
           <td><div className="column-chips">{dataset.columns.slice(0, 4).map((column) => <span key={column}>{column}</span>)}{dataset.columns.length > 4 && <span>+{dataset.columns.length - 4}</span>}</div></td>
@@ -569,7 +587,7 @@ const rightAscensionFormat = (degrees: number) => {
           <div className="model-config-heading"><div><span className="research-eyebrow">EXPERIMENT CONFIGURATION</span><h3>One target. One held-out test.</h3></div><span className="protocol-tag">DAILY · ST-GNN</span></div>
           <div className="model-form-grid">
             <label className="research-field"><span>FORECAST TARGET</span><select value={target} onChange={(event) => setTarget(event.target.value)}>
-              <option value="precipitation_mm">Rainfall · mm/day</option><option value="temperature_c">Air temperature · °C</option><option value="humidity_pct">Relative humidity · %</option><option value="tide_m">Tide height · m</option><option value="sst_c">Sea surface temperature · °C</option><option value="soil_moisture_pct">Soil moisture · %</option>
+              <option value="precipitation_mm">Rainfall · mm/day</option><option value="temperature_c">Air temperature · °C</option><option value="humidity_pct">Relative humidity · %</option><option value="tide_m" disabled={!isCoastalStation(stateCode, station)}>Tide height · m · coastal only</option><option value="sst_c">Sea surface temperature · °C</option><option value="soil_moisture_pct">Soil moisture · %</option>
             </select></label>
             <label className="research-field"><span>FORECAST HORIZON</span><select value={forecastDays} onChange={(event) => setForecastDays(Number(event.target.value))}><option value={7}>7 days</option><option value={14}>14 days</option></select></label>
           </div>

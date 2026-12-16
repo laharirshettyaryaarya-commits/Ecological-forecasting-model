@@ -7,7 +7,7 @@ import OrbitalHeroArt from '../components/orbital-hero-art'
 import CelestialTideOverview from '@/components/celestial-tide-overview'
 import NavagrahaAstrolabe from '@/components/navagraha-astrolabe'
 import IndiaRiskExplorer from '@/components/india-risk-explorer'
-import { COASTAL_STATES } from '@/lib/kala/regions'
+import { COASTAL_STATES, INDIAN_REGIONS } from '@/lib/kala/regions'
 
 type DatasetSummary = { id: string; name: string; stateCode: string; regionName: string; rowCount: number }
 type DatasetResponse = { datasets: DatasetSummary[] }
@@ -145,7 +145,7 @@ export default function Page() {
   const karnatakaDatasetCount = datasets.filter((dataset) => dataset.stateCode === 'KA').length
   const isRefreshing = datasetsValidating || runsValidating
   const backendError = datasetError ?? modelRunError
-  const regionalSignals = useMemo(() => ['precipitation_mm', 'tide_m'].flatMap((targetColumn) => COASTAL_STATES.flatMap((state) => {
+  const regionalSignals = useMemo(() => ['precipitation_mm', 'tide_m'].flatMap((targetColumn) => (targetColumn === 'tide_m' ? COASTAL_STATES : INDIAN_REGIONS).flatMap((state) => {
     const run = modelRunData?.runs.find((item) => item.stateCode === state.code && item.targetColumn === targetColumn)
     const peak = run?.forecast.length ? run.forecast.reduce((current, point) => point.value > current.value ? point : current) : undefined
     return peak ? [{ stateName: state.name, targetColumn, value: peak.value, date: peak.date }] : []
@@ -157,7 +157,7 @@ export default function Page() {
     }
   }
   const workspacePages = [
-    { label: 'Coastal states', href: '/workspace/coastal-states' },
+    { label: 'Regional coverage', href: '/workspace/coastal-states' },
     { label: 'Dataset library', href: '/workspace/dataset-library' },
     { label: 'JPL positions', href: '/workspace/jpl-positions' },
     { label: 'ST-GNN lab', href: '/workspace/st-gnn-lab' },
@@ -173,7 +173,7 @@ export default function Page() {
       <div className="workspace-label">RESEARCH SEQUENCE <span>05</span></div>
       <nav className="side-nav" aria-label="Main navigation">
         <Link className="nav-item selected" href="#overview"><Activity size={16}/> Overview <span className="nav-indicator"/></Link>
-        <Link className="nav-item" href="/workspace/coastal-states"><MapPin size={16}/> Coastal states</Link>
+        <Link className="nav-item" href="/workspace/coastal-states"><MapPin size={16}/> Regional coverage</Link>
         <Link className="nav-item" href="/workspace/dataset-library"><Database size={16}/> Dataset library</Link>
         <Link className="nav-item" href="/workspace/jpl-positions"><Orbit size={16}/> JPL positions</Link>
         <Link className="nav-item" href="/workspace/st-gnn-lab"><FlaskConical size={16}/> ST-GNN lab</Link>
@@ -202,7 +202,7 @@ export default function Page() {
           <div className="editorial-art"><OrbitalHeroArt/><span className="art-caption">SOLAR SYSTEM <i/> ILLUSTRATIVE ORBITS · NOT TO SCALE</span></div>
         </section>
         <div className="overview-jump-grid" aria-label="Research workspace sections">
-          <Link href="/workspace/coastal-states"><MapPin size={16}/><span><b>Coastal states</b><small>Browse regions and monitoring stations</small></span><span aria-hidden="true">↗</span></Link>
+          <Link href="/workspace/coastal-states"><MapPin size={16}/><span><b>Regional coverage</b><small>Browse every state and union territory</small></span><span aria-hidden="true">↗</span></Link>
           <Link href="/workspace/dataset-library"><Database size={16}/><span><b>Dataset library</b><small>Import and curate observations</small></span><span aria-hidden="true">↗</span></Link>
           <Link href="/workspace/jpl-positions"><Orbit size={16}/><span><b>JPL positions</b><small>Query live planetary ephemerides</small></span><span aria-hidden="true">↗</span></Link>
           <Link href="/workspace/st-gnn-lab"><FlaskConical size={16}/><span><b>ST-GNN lab</b><small>Configure and evaluate experiments</small></span><span aria-hidden="true">↗</span></Link>
@@ -229,7 +229,7 @@ export default function Page() {
           <Card className="muhurta-card" id="muhurta"><div className="muhurta-top"><div><SectionLabel><span className="label-gold"/> RULE-BASED SCREEN · RESEARCH AID</SectionLabel><h2>Rainfall <em>window</em></h2></div><div className="muhurta-seal"><span>12+</span></div></div><p className="muhurta-intro">First saved Karnataka forecast day<br/>between 12 and 50 mm/day.</p><div className="crop-select"><div><span className="crop-symbol"><CloudRain size={14}/></span><div><small>REGIONAL MODEL RUN</small><b>{rainfallRun?.regionName ?? 'Awaiting rainfall run'}</b></div></div><ChevronDown size={14}/></div><div className="window-card"><div className="window-head"><span>FIRST MATCHING FORECAST DAY</span><span className="window-status"><i/> {rainWindow ? 'MODEL MATCH' : 'NO MATCH'}</span></div><div className="window-dates">{rainWindow?.date ?? '—'}</div><div className="confidence-row"><span>FORECAST RAINFALL <b>{rainWindow ? `${rainWindow.value.toFixed(2)} mm/day` : 'Unavailable'}</b></span><span className="confidence-stars">MODEL</span></div></div><div className="muhurta-footer"><span><Database size={13}/> Source <b>Saved run</b></span><span><CircleHelp size={13}/> Not advice <b>Research only</b></span></div></Card>
         </div>
         <div className="alert-strip"><div className="alert-badge"><ShieldAlert size={16}/></div><div className="alert-text"><b>{regionalSignals.length ? `Highest model signal · ${regionalSignals[0].stateName}` : 'Regional model watch'}</b><span>{regionalSignals.length ? `${regionalSignals[0].targetColumn === 'precipitation_mm' ? 'Rainfall' : 'Tide'} peak ${regionalSignals[0].value.toFixed(2)} ${regionalSignals[0].targetColumn === 'precipitation_mm' ? 'mm/day' : 'm'} · relative model output only, not an official alert.` : 'No evaluated regional rainfall or tide runs are available yet.'}</span></div><span className="risk-tag">MODEL WATCH</span><button className="arrow-link" onClick={() => setShowNotice(!showNotice)} aria-label="View regional signal details">↗</button></div>
-        <footer className="footer"><span><Radio size={13}/> {isRefreshing ? 'SYNCING WORKSPACE' : 'BACKEND SYNC'} <i/> {updated ?? 'AUTO-REFRESH ON'}</span><span>KALA-CHAKRA <b>·</b> SHARED RESEARCH <b>·</b> Indian coastal states</span><button type="button" aria-expanded={showMethodology} aria-controls="overview-methodology" onClick={() => setShowMethodology((open) => !open)}><CircleHelp size={13}/> Data methodology</button></footer>
+        <footer className="footer"><span><Radio size={13}/> {isRefreshing ? 'SYNCING WORKSPACE' : 'BACKEND SYNC'} <i/> {updated ?? 'AUTO-REFRESH ON'}</span><span>KALA-CHAKRA <b>·</b> SHARED RESEARCH <b>·</b> All-India regional weather · coastal tide coverage</span><button type="button" aria-expanded={showMethodology} aria-controls="overview-methodology" onClick={() => setShowMethodology((open) => !open)}><CircleHelp size={13}/> Data methodology</button></footer>
         {showMethodology && <section className="data-banner" id="overview-methodology" role="status"><div className="banner-icon"><CircleHelp size={15}/></div><span><b>Data methodology.</b> Dataset counts and saved model outputs load from Neon; uploaded CSV files are stored in private Vercel Blob. The forecast chart and rainfall screen use persisted model runs. The map and orbital illustration are schematic, and model output is not an official warning or agronomic advice.</span><button type="button" onClick={() => setShowMethodology(false)} aria-label="Close data methodology"><X size={14}/></button></section>}
       </div>
     </div>
