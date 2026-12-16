@@ -4,9 +4,11 @@ import { useState, type CSSProperties } from 'react'
 
 const planets = ['Mercury', 'Venus', 'Earth', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune']
 const planetColors = ['#c6c6c2', '#e7b873', '#38bdf8', '#ef754b', '#d4ad81', '#ddc18f', '#72d5dd', '#507eea']
+const planetSpinDurations = ['10s', '8s', '7s', '7.5s', '4s', '4.5s', '6s', '6.5s']
+const planetRotationDirections = ['normal', 'reverse', 'normal', 'normal', 'normal', 'normal', 'reverse', 'normal']
 const planetFacts: Record<string, string> = {
   Mercury: 'The smallest planet and closest to the Sun. Its heavily cratered surface experiences extreme temperature swings.',
-  Venus: 'A rocky world wrapped in a dense carbon-dioxide atmosphere, with clouds of sulfuric acid and intense surface heat.',
+  Venus: 'A rocky world wrapped in a dense carbon-dioxide atmosphere, with clouds of sulfuric acid and intense surface heat. It rotates slowly in the opposite direction to most planets.',
   Earth: 'Our ocean-covered home, the only world currently known to support life. One natural satellite orbits Earth: the Moon.',
   Mars: 'A cold desert world with ancient river valleys, giant volcanoes, and two small moons: Phobos and Deimos.',
   Jupiter: 'The largest planet, a gas giant with powerful storms, faint rings, and a family of many moons.',
@@ -17,7 +19,6 @@ const planetFacts: Record<string, string> = {
 
 export default function OrbitalHeroArt() {
   const [selectedPlanet, setSelectedPlanet] = useState<string | null>(null)
-  const activePlanet = selectedPlanet ?? 'Earth'
 
   return (
     <div className="orbital-hero-stage" role="group" aria-label="Interactive solar system explorer">
@@ -25,13 +26,9 @@ export default function OrbitalHeroArt() {
         <div className="orbital-css-stars" />
         <div className="orbital-css-system">
           <span className="solar-core" />
-          {planets.map((planet, index) => <span key={planet} className={`orbit-plane orbit-plane-${planet.toLowerCase()}`} style={{ '--orbit-width': `${19 + index * 9.5}%`, '--orbit-height': `${15 + index * 7.5}%`, '--orbit-duration': `${19 + index * 5}s`, '--orbit-delay': `${-((19 + index * 5) * index / 8)}s`, '--planet-color': planetColors[index] } as CSSProperties}>
-            <span className="orbit-spinner"><span className={`fallback-planet fallback-planet-${planet.toLowerCase()}`} /></span>
+          {planets.map((planet, index) => <span key={planet} className={`orbit-plane orbit-plane-${planet.toLowerCase()}`} style={{ '--orbit-width': `${19 + index * 9.5}%`, '--orbit-height': `${15 + index * 7.5}%`, '--orbit-duration': `${19 + index * 5}s`, '--orbit-delay': `${-((19 + index * 5) * index / 8)}s`, '--planet-color': planetColors[index], '--planet-spin-duration': planetSpinDurations[index], '--planet-spin-direction': planetRotationDirections[index] } as CSSProperties}>
+            <span className="orbit-spinner"><span className={`fallback-planet fallback-planet-${planet.toLowerCase()}`} role="button" tabIndex={0} aria-label={`Select ${planet}`} aria-pressed={selectedPlanet === planet} onClick={() => setSelectedPlanet(selectedPlanet === planet ? null : planet)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedPlanet(selectedPlanet === planet ? null : planet) } }}/></span>
           </span>)}
-          <span className={`hero-planet hero-planet-${activePlanet.toLowerCase()}`} />
-          <span className="hero-planet-ring hero-planet-ring-one" />
-          <span className="hero-planet-ring hero-planet-ring-two" />
-          <span className="hero-planet-lensing" />
         </div>
       </div>
       <div className="orbital-planet-picker" role="group" aria-label="Choose a planet to learn about it">

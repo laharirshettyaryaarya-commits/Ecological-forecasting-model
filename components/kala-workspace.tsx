@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { Area, CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts'
 import { AlertTriangle, ArrowDownToLine, Atom, CalendarDays, Check, ChevronDown, CircleHelp, CloudDownload, Database, FileText, FlaskConical, Globe2, LoaderCircle, MapPin, Network, Orbit, Play, RefreshCw, Satellite, Trash2, Upload, Waves } from 'lucide-react'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
-import { INDIAN_REGIONS, isCoastalRegion, isCoastalStation, type IndianRegion } from '@/lib/kala/regions'
+import { INDIAN_REGIONS, isCoastalStation, type IndianRegion } from '@/lib/kala/regions'
 import IndiaRiskExplorer from '@/components/india-risk-explorer'
 import HourlyWeatherForecast from '@/components/hourly-weather-forecast'
 
@@ -218,7 +218,8 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
     setActiveRun(initialRun)
   }, [section, runResponse, runs])
   const hasStationHistory = datasets.some((dataset) => dataset.name.startsWith('NASA-POWER-') && dataset.category === 'weather' && dataset.stateCode === stateCode && dataset.regionName === selectedStation.name)
-  const selectedDatasets = datasets.filter((dataset) => selectedIds.includes(dataset.id) && dataset.stateCode === stateCode && dataset.columns.includes(target))
+  const compatibleDatasets = datasets.filter((dataset) => dataset.stateCode === stateCode && dataset.columns.includes(target))
+  const selectedDatasets = compatibleDatasets.filter((dataset) => selectedIds.includes(dataset.id))
   useEffect(() => {
     if (!datasetResponse || selectionInitialized.current) return
     selectionInitialized.current = true
@@ -296,6 +297,27 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
   function selectMapState(code: string) {
     const nextState = INDIAN_REGIONS.find((item) => item.code === code)
     if (nextState) setState(nextState)
+  }
+
+  function selectTarget(nextTarget: string) {
+    setTarget(nextTarget)
+    const inCurrentRegion = datasets.filter((dataset) => dataset.stateCode === stateCode && dataset.columns.includes(nextTarget))
+    if (inCurrentRegion.length) {
+      setSelectedIds(inCurrentRegion.slice(0, 10).map((dataset) => dataset.id))
+      return
+    }
+
+    const firstCompatible = datasets.find((dataset) => dataset.columns.includes(nextTarget))
+    const nextState = firstCompatible && INDIAN_REGIONS.find((item) => item.code === firstCompatible.stateCode)
+    if (!firstCompatible || !nextState) {
+      setSelectedIds([])
+      return
+    }
+
+    const nextStation = nextState.nodes.find((node) => node.name === firstCompatible.regionName) ?? nextState.nodes[0]
+    setStateCode(nextState.code)
+    setStation(nextStation?.name ?? '')
+    setSelectedIds(datasets.filter((dataset) => dataset.stateCode === nextState.code && dataset.columns.includes(nextTarget)).slice(0, 10).map((dataset) => dataset.id))
   }
 
   async function uploadDataset(event: FormEvent<HTMLFormElement>) {
@@ -428,7 +450,26 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
   }
 
   function toggleDataset(id: string) {
-    setSelectedIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
+    const dataset = datasets.find((item) => item.id === id)
+    if (!dataset) return
+    if (!dataset.columns.includes(target)) {
+      setNotice({ kind: 'info', text: `${dataset.name} does not contain ${targetLabel(target).toLowerCase()} observations.` })
+      return
+    }
+
+    const isSelected = selectedIds.includes(id)
+    if (!isSelected && dataset.stateCode !== stateCode) {
+      const nextState = INDIAN_REGIONS.find((item) => item.code === dataset.stateCode)
+      if (nextState) {
+        const nextStation = nextState.nodes.find((node) => node.name === dataset.regionName) ?? nextState.nodes[0]
+        setStateCode(nextState.code)
+        setStation(nextStation?.name ?? '')
+      }
+    }
+
+    setSelectedIds((current) => current.includes(id)
+      ? current.filter((item) => item !== id)
+      : [...current.filter((item) => datasets.some((candidate) => candidate.id === item && candidate.stateCode === dataset.stateCode && candidate.columns.includes(target))), id].slice(0, 10))
   }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -532,7 +573,7 @@ const rightAscensionFormat = (degrees: number) => {
       {datasetError && <p className="inline-error" role="alert">{datasetError.message}. Try Refresh; if this keeps happening, check the project&apos;s Neon and Blob connections.</p>}
       {datasets.length ? <div className="dataset-table-wrap"><table className="dataset-table"><thead><tr><th scope="col">USE</th><th scope="col">DATASET</th><th scope="col">REGION</th><th scope="col">COVERAGE</th><th scope="col">ROWS</th><th scope="col">FIELDS</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead><tbody>
         {datasets.map((dataset) => <tr key={dataset.id}>
-          <td><input type="checkbox" checked={selectedIds.includes(dataset.id)} onChange={() => toggleDataset(dataset.id)} aria-label={`Use ${dataset.name} for model training`}/></td>
+          <td><input type="checkbox" checked={selectedIds.includes(dataset.id)} onChange={() => toggleDataset(dataset.id)} aria-label={`Use ${dataset.name} for ${targetLabel(target)} training`} title={dataset.columns.includes(target) ? 'Selecting this dataset also selects its region for the model run.' : `This dataset does not contain ${targetLabel(target).toLowerCase()} observations.`}/></td>
           <td><div className="dataset-name"><b>{dataset.name}</b><span>{dataset.category} · {formatBytes(dataset.sizeBytes)}</span></div></td>
           <td>{dataset.regionName}<small className="table-subline">{INDIAN_REGIONS.find((item) => item.code === dataset.stateCode)?.name ?? dataset.stateCode}</small></td>
           <td>{dataset.dateStart ?? '—'}<small className="table-subline">to {dataset.dateEnd ?? '—'}</small></td>
@@ -586,13 +627,18 @@ const rightAscensionFormat = (degrees: number) => {
         <div className="model-config-card">
           <div className="model-config-heading"><div><span className="research-eyebrow">EXPERIMENT CONFIGURATION</span><h3>One target. One held-out test.</h3></div><span className="protocol-tag">DAILY · ST-GNN</span></div>
           <div className="model-form-grid">
-            <label className="research-field"><span>FORECAST TARGET</span><select value={target} onChange={(event) => setTarget(event.target.value)}>
+            <label className="research-field"><span>FORECAST TARGET</span><select value={target} onChange={(event) => selectTarget(event.target.value)}>
               <option value="precipitation_mm">Rainfall · mm/day</option><option value="temperature_c">Air temperature · °C</option><option value="humidity_pct">Relative humidity · %</option><option value="tide_m" disabled={!isCoastalStation(stateCode, station)}>Tide height · m · coastal only</option><option value="sst_c">Sea surface temperature · °C</option><option value="soil_moisture_pct">Soil moisture · %</option>
             </select></label>
             <label className="research-field"><span>FORECAST HORIZON</span><select value={forecastDays} onChange={(event) => setForecastDays(Number(event.target.value))}><option value={7}>7 days</option><option value={14}>14 days</option></select></label>
           </div>
+          <fieldset className="model-dataset-picker">
+            <legend>DATASETS FOR {targetLabel(target).toUpperCase()} · {state.name.toUpperCase()}</legend>
+            {compatibleDatasets.length ? <div className="model-dataset-options">{compatibleDatasets.map((dataset) => <label key={dataset.id} className="model-dataset-option"><input type="checkbox" checked={selectedIds.includes(dataset.id)} onChange={() => toggleDataset(dataset.id)} aria-label={`Use ${dataset.name} for ${targetLabel(target)}`}/><span><b>{dataset.name}</b><small>{dataset.regionName} · {dataset.dateStart ?? '—'} to {dataset.dateEnd ?? '—'} · {dataset.rowCount.toLocaleString()} rows</small></span></label>)}</div> : <p className="model-dataset-empty">No saved dataset in this region contains {targetLabel(target).toLowerCase()} observations. <Link href="/workspace/dataset-library">Add compatible data</Link></p>}
+            <small className="model-dataset-help">Choose one or more matching datasets from the same region. Up to 10 can be used in a run.</small>
+          </fieldset>
           <label className="celestial-toggle"><input type="checkbox" checked={includeCelestial} onChange={(event) => setIncludeCelestial(event.target.checked)}/><span className="toggle-mark"/><span><b>Include historical celestial features</b><small>Uses uploaded ephemeris columns or fetches up to one year of historical NASA JPL positions; a second model removes them for the same holdout comparison.</small></span></label>
-          <div className="model-run-footer"><span><Database size={13}/>{!datasetResponse && !datasetError ? 'Loading datasets…' : datasetError ? 'Dataset catalog unavailable' : `${selectedDatasets.length} of ${datasets.length} datasets selected`}</span><button type="button" className="research-button research-button-primary" onClick={trainModel} disabled={pending !== null || !datasetResponse || Boolean(datasetError) || datasets.length === 0}>{pending === 'train' ? <LoaderCircle size={14} className="spin"/> : <Play size={13}/>} Train &amp; compare</button></div>
+          <div className="model-run-footer"><span><Database size={13}/>{!datasetResponse && !datasetError ? 'Loading datasets…' : datasetError ? 'Dataset catalog unavailable' : `${selectedDatasets.length} of ${compatibleDatasets.length} compatible datasets selected`}</span><button type="button" className="research-button research-button-primary" onClick={trainModel} disabled={pending !== null || !datasetResponse || Boolean(datasetError) || selectedDatasets.length === 0}>{pending === 'train' ? <LoaderCircle size={14} className="spin"/> : <Play size={13}/>} {includeCelestial ? 'Train & compare' : 'Train model'}</button></div>
           {datasetError && <p className="inline-error" role="alert">{datasetError.message}. Refresh the catalog and try again.</p>}
           {runError && <p className="inline-error" role="alert">{runError.message}</p>}
           {selectedDatasets.length > 0 && <p className="selected-source-list">Inputs: {selectedDatasets.map((dataset) => dataset.name).join(' · ')}</p>}
@@ -603,6 +649,11 @@ const rightAscensionFormat = (degrees: number) => {
           <div className="graph-equation"><code>hᵢ(t) = f( yᵢ[t−1,−3,−7], meanⱼ∈N(i) yⱼ[t−1], season(t), xᵢ(t−1) )</code></div>
         </div>
       </div>
+      {activeRun && <article className="pipeline-result" aria-live="polite">
+        <div className="pipeline-result-heading"><div><span className="research-eyebrow">LATEST EVALUATION · {activeRun.metrics.testStart}—{activeRun.metrics.testEnd}</span><h3>{activeRun.regionName} · {targetLabel(activeRun.targetColumn)}</h3></div><Link href="/workspace/forecasts">Open full results <span aria-hidden="true">→</span></Link></div>
+        <div className="pipeline-result-metrics"><div><span>HOLDOUT RMSE</span><b>{activeRun.metrics.rmse}</b></div><div><span>UNSEEN SAMPLES</span><b>{activeRun.metrics.holdoutSamples.toLocaleString()}</b></div><div><span>TRAINING SAMPLES</span><b>{activeRun.metrics.trainingSamples.toLocaleString()}</b></div></div>
+        {activeRun.ablation.available ? <div className="pipeline-compare-result"><span>WITHOUT CELESTIAL · RMSE <b>{activeRun.ablation.baselineRmse}</b></span><span>WITH CELESTIAL · RMSE <b>{activeRun.ablation.celestialRmse}</b></span><strong>{activeRun.ablation.improvementPct! > 0 ? '+' : ''}{activeRun.ablation.improvementPct}%</strong><small>{activeRun.ablation.betterWithCelestial ? 'lower RMSE with celestial inputs' : 'RMSE change with celestial inputs'}</small></div> : <p className="pipeline-compare-unavailable"><b>Celestial comparison not available.</b> {activeRun.ablation.reason ?? 'No historical celestial features were found in the selected data.'}</p>}
+      </article>}
     </section>}
 
     {section === 'forecasts' && <section className="research-section" id="forecast-chart">
