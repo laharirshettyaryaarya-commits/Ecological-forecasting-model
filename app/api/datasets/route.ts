@@ -1,14 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { listDatasets, MAX_CSV_BYTES, saveDataset } from '@/lib/kala/data-store'
 import { INDIAN_REGIONS, isCoastalStation } from '@/lib/kala/regions'
+import { isSameOriginRequest } from '@/lib/kala/request-origin'
 
 export const runtime = 'nodejs'
 export const maxDuration = 30
-
-function sameOrigin(request: NextRequest) {
-  const origin = request.headers.get('origin')
-  return !origin || new URL(origin).host === request.nextUrl.host
-}
 
 export async function GET() {
   try {
@@ -24,7 +20,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  if (!sameOrigin(request)) return NextResponse.json({ error: 'Cross-origin uploads are not allowed.' }, { status: 403 })
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'Cross-origin uploads are not allowed.' }, { status: 403 })
   const declaredSize = Number(request.headers.get('content-length') ?? 0)
   if (declaredSize > MAX_CSV_BYTES + 64_000) return NextResponse.json({ error: 'CSV files must be 10 MB or smaller.' }, { status: 413 })
 

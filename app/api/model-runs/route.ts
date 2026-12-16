@@ -8,6 +8,7 @@ import { kalaDatasets, kalaModelRuns } from '@/lib/db/schema'
 import { canonicalHeader, numericValue, parseCsv, parseObservationDate } from '@/lib/kala/csv'
 import { fetchPlanetarySeries } from '@/lib/kala/ephemeris'
 import { INDIAN_REGIONS, isCoastalStation, SHARED_USER_ID, SHARED_WORKSPACE_ID } from '@/lib/kala/regions'
+import { isSameOriginRequest } from '@/lib/kala/request-origin'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -269,8 +270,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const origin = request.headers.get('origin')
-  if (origin && new URL(origin).host !== request.nextUrl.host) return NextResponse.json({ error: 'Cross-origin requests are not allowed.' }, { status: 403 })
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'Cross-origin requests are not allowed.' }, { status: 403 })
   try {
     const body = await request.json() as { datasetIds?: string[]; stateCode?: string; regionName?: string; targetColumn?: string; forecastDays?: number; includeCelestial?: boolean }
     const ids = Array.isArray(body.datasetIds) ? [...new Set(body.datasetIds)].slice(0, 10) : []

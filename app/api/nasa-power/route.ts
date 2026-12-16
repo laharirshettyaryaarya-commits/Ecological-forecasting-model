@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { saveDataset } from '@/lib/kala/data-store'
 import { getState } from '@/lib/kala/regions'
+import { isSameOriginRequest } from '@/lib/kala/request-origin'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
 
 export async function POST(request: NextRequest) {
-  const origin = request.headers.get('origin')
-  if (origin && new URL(origin).host !== request.nextUrl.host) return NextResponse.json({ error: 'Cross-origin requests are not allowed.' }, { status: 403 })
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'Cross-origin requests are not allowed.' }, { status: 403 })
   try {
     const { stateCode, station } = await request.json() as { stateCode?: string; station?: string }
     const state = getState(String(stateCode ?? ''))
