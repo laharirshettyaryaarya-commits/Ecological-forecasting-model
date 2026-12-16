@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { Area, CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts'
 import { AlertTriangle, ArrowDownToLine, Atom, CalendarDays, Check, ChevronDown, CircleHelp, CloudDownload, Database, FileText, FlaskConical, Globe2, LoaderCircle, MapPin, Network, Orbit, Play, RefreshCw, Satellite, Trash2, Upload, Waves } from 'lucide-react'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
-import { INDIAN_REGIONS, isCoastalStation, type IndianRegion } from '@/lib/kala/regions'
+import { INDIAN_REGIONS, isCoastalRegion, isCoastalStation, type IndianRegion } from '@/lib/kala/regions'
 import IndiaRiskExplorer from '@/components/india-risk-explorer'
 import HourlyWeatherForecast from '@/components/hourly-weather-forecast'
 
