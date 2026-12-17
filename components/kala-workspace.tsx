@@ -490,10 +490,10 @@ const rightAscensionFormat = (degrees: number) => {
   return `${wholeHours.toString().padStart(2, '0')}h ${minutes.toString().padStart(2, '0')}m ${seconds.toFixed(1).padStart(4, '0')}s`
 }
 
-  return <section className="research-workspace" data-section={section} aria-label="KALA-CHAKRA research workspace">
+  return <section className="research-workspace" data-section={section} aria-label="Ecological Forecasting research workspace">
     {section === 'overview' && <div className="research-hero">
       <div className="research-hero-main">
-        <div className="research-eyebrow"><span className="research-kicker-dot"/> KALA-CHAKRA · OPEN RESEARCH WORKSPACE</div>
+        <div className="research-eyebrow"><span className="research-kicker-dot"/> ECOLOGICAL FORECASTING · OPEN RESEARCH WORKSPACE</div>
         <h2>From historical signals<br/><em>to testable forecasts.</em></h2>
         <p>Join coastal weather, tides, crops and celestial histories; train an experimental spatio-temporal graph network; measure each input against a held-out period.</p>
         <div className="research-hero-actions"><Link className="research-primary-link" href="/workspace/dataset-library">Build a dataset <Upload size={14}/></Link><Link className="research-secondary-link" href="/workspace/st-gnn-lab">Review the model <ChevronDown size={14}/></Link></div>
@@ -692,7 +692,7 @@ const rightAscensionFormat = (degrees: number) => {
       <div className="shared-research-note"><Globe2 size={14}/><span>Shared workspace mode: visitors can see, upload, download and remove every dataset and view every model run. Private file storage protects the provider URLs; this public app intentionally streams files to link holders.</span></div>
     </section>}
 
-    <div className="science-footer"><span><Orbit size={14}/> KALA-CHAKRA · EXPERIMENTAL CLIMATE RESEARCH</span><span>Planetary timing is a hypothesis, not an established climate forcing. Ablation is a test, not proof of causality.</span><a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noreferrer">JPL Horizons ↗</a></div>
+    <div className="science-footer"><span><Orbit size={14}/> ECOLOGICAL FORECASTING · EXPERIMENTAL CLIMATE RESEARCH</span><span>Planetary timing is a hypothesis, not an established climate forcing. Ablation is a test, not proof of causality.</span><a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noreferrer">JPL Horizons ↗</a></div>
   </section>
 }
 

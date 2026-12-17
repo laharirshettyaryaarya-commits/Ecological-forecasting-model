@@ -8,7 +8,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Jyotisha & Ecological Forecasting System | KALA-CHAKRA',
+  title: 'Ecological Forecasting System',
   description: 'A research workspace for Indian weather and coastal observations, experimental spatio-temporal graph forecasts, field-window screening, and NASA JPL ephemerides.',
   generator: 'v0.app',
   icons: {

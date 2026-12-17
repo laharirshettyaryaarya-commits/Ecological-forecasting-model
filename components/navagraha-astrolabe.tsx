@@ -8,11 +8,11 @@ type Body = { name: string; longitudeDeg: number; dailyMotionDeg?: number | null
 type Ephemeris = { date: string; source: string; planets: Body[]; lunarNodes: Body[]; lunarPhase: { phase: string; illuminationPct: number } | null }
 
 const bodyNotes: Record<string, { sanskrit: string; title: string; lens: string; color: string }> = {
-  Sun: { sanskrit: 'Surya · सूर्य', title: 'Light & vitality', lens: 'In Jyotisha, Surya is associated with vitality, clarity, and authority. A cultural-symbolic lens, not a measured forecast input.', color: '#ffbe55' },
+  Sun: { sanskrit: 'Surya · सूर्य', title: 'Light & vitality', lens: 'Traditional symbolism associates Surya with vitality, clarity, and authority. This cultural context is not a measured forecast input.', color: '#ffbe55' },
   Moon: { sanskrit: 'Chandra · चन्द्र', title: 'Mind & rhythms', lens: 'Chandra is linked with the mind, nurture, and recurring time cycles. Its observed phases are calculated from the live Sun–Moon geometry.', color: '#b9d5ff' },
   Mercury: { sanskrit: 'Budha · बुध', title: 'Learning & exchange', lens: 'Budha is traditionally associated with learning, communication, and discernment.', color: '#70e0c2' },
-  Venus: { sanskrit: 'Shukra · शुक्र', title: 'Beauty & balance', lens: 'Shukra is associated with beauty, harmony, and the arts in Jyotisha traditions.', color: '#f09cce' },
-  Mars: { sanskrit: 'Mangala · मङ्गल', title: 'Energy & courage', lens: 'Mangala is associated with action, energy, and courage in Jyotisha traditions.', color: '#ff806c' },
+  Venus: { sanskrit: 'Shukra · शुक्र', title: 'Beauty & balance', lens: 'Traditional symbolism associates Shukra with beauty, harmony, and the arts.', color: '#f09cce' },
+  Mars: { sanskrit: 'Mangala · मङ्गल', title: 'Energy & courage', lens: 'Traditional symbolism associates Mangala with action, energy, and courage.', color: '#ff806c' },
   Jupiter: { sanskrit: 'Guru · गुरु', title: 'Wisdom & growth', lens: 'Guru or Brihaspati is associated with wisdom, learning, and expansion.', color: '#e7bd70' },
   Saturn: { sanskrit: 'Shani · शनि', title: 'Time & discipline', lens: 'Shani is associated with time, discipline, and responsibility.', color: '#a8a0ed' },
   'Rahu (mean ascending lunar node)': { sanskrit: 'Rahu · राहु', title: 'Ascending lunar node', lens: 'Rahu is represented astronomically by the ascending lunar node: a calculated point where the Moon crosses the ecliptic northward.', color: '#5bd6e1' },
@@ -59,6 +59,6 @@ export default function NavagrahaAstrolabe({ region }: { region: string }) {
     </div>
     {data && <div className="navagraha-planet-list" aria-label="Select a graha">{bodies.map((body, index) => <button type="button" key={body.name} aria-pressed={selected === body.name} onClick={() => setSelected(body.name)} style={{ '--graha-color': bodyNotes[body.name]?.color ?? colors[index % colors.length] } as React.CSSProperties}><i/>{bodyNotes[body.name]?.sanskrit.split(' · ')[0] ?? body.name}<b>{body.longitudeDeg.toFixed(0)}°</b></button>)}</div>}
     <div className="navagraha-timeline"><label htmlFor="graha-date-offset"><span>DATE SCRUBBER</span><b>{date} UTC</b><small>{offset === 0 ? 'Today' : `${Math.abs(offset)} days ${offset > 0 ? 'ahead' : 'prior'}`}</small></label><input id="graha-date-offset" type="range" min="-30" max="30" value={offset} onChange={(event) => setOffset(Number(event.target.value))} aria-label="Scrub date from 30 days before to 30 days after today"/><span className="navagraha-timeline-ends"><span>−30 days</span><span>Today</span><span>+30 days</span></span></div>
-    <p className="navagraha-note"><CircleHelp size={12}/> Positions are live NASA JPL geocentric ecliptic longitudes, not a regional sidereal pañcāṅga. Graha meanings summarize Jyotisha traditions; they are cultural context, not Puranic quotations or weather predictors.</p>
+    <p className="navagraha-note"><CircleHelp size={12}/> Positions are live NASA JPL geocentric ecliptic longitudes, not a regional sidereal pañcāṅga. Planetary meanings are cultural context, not Puranic quotations or weather predictors.</p>
   </section>
 }
