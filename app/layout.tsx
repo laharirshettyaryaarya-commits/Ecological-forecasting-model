@@ -1,11 +1,15 @@
 import { Analytics } from '@vercel/analytics/next'
+import { Geist, Geist_Mono } from 'next/font/google'
 import type { Metadata, Viewport } from 'next'
+
+const geistSans = Geist({ subsets: ['latin'], variable: '--font-geist-sans' })
+const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono' })
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'KALA-CHAKRA — India Weather & Coastal Tide Research',
-  description: 'Explore representative weather observations and experimental rainfall forecasts across India’s states and union territories, alongside coastal tide-gauge models and NASA JPL planetary positions.',
+  title: 'Jyotisha & Ecological Forecasting System | KALA-CHAKRA',
+  description: 'A research workspace for Indian weather and coastal observations, experimental spatio-temporal graph forecasts, field-window screening, and NASA JPL ephemerides.',
   generator: 'v0.app',
   icons: {
     icon: [
@@ -37,8 +41,8 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en">
-      <body className="antialiased">
+    <html lang="en" className="bg-background" data-scroll-behavior="smooth">
+      <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}>
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>

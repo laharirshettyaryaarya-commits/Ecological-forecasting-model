@@ -199,7 +199,7 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
   const [ephemerisDate, setEphemerisDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [ephemeris, setEphemeris] = useState<EphemerisResponse | null>(null)
   const [selectedPlanetName, setSelectedPlanetName] = useState<string | null>(null)
-  const [cropThreshold, setCropThreshold] = useState(12)
+  const [cropThreshold, setCropThreshold] = useState(5)
   const [crop, setCrop] = useState('Paddy')
 
   const state = INDIAN_REGIONS.find((item) => item.code === stateCode) ?? INDIAN_REGIONS[3]
@@ -231,9 +231,13 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
     setStateCode(initialState)
     setSelectedIds(candidates.filter((dataset) => dataset.stateCode === initialState).slice(0, 10).map((dataset) => dataset.id))
   }, [datasetResponse, datasets, stateCode, target])
-  const sowingDate = useMemo(() => activeRun?.targetColumn === 'precipitation_mm'
-    ? activeRun.forecast.find((point) => point.value >= cropThreshold && point.value <= 50)?.date ?? null
+  const sowingPoint = useMemo(() => activeRun?.targetColumn === 'precipitation_mm'
+    ? activeRun.forecast.find((point) => point.value >= cropThreshold && point.value <= 50) ?? null
     : null, [activeRun, cropThreshold])
+  const sowingDate = sowingPoint?.date ?? null
+  const rainfallRange = useMemo(() => activeRun?.targetColumn === 'precipitation_mm' && activeRun.forecast.length
+    ? { minimum: Math.min(...activeRun.forecast.map((point) => point.value)), maximum: Math.max(...activeRun.forecast.map((point) => point.value)) }
+    : null, [activeRun])
   const chartData = useMemo(() => activeRun?.forecast.map((point) => ({ ...point, band: Math.max(0, point.upper - point.lower) })) ?? [], [activeRun])
   const selectedPlanet = ephemeris?.planets.find((planet) => planet.name === selectedPlanetName) ?? ephemeris?.planets[0]
 
@@ -518,7 +522,7 @@ const rightAscensionFormat = (degrees: number) => {
           <label className="research-field"><span>CROP</span><select value={crop} onChange={(event) => setCrop(event.target.value)}><option>Paddy</option><option>Millet</option><option>Groundnut</option><option>Coconut</option><option>Custom crop</option></select></label>
           <label className="research-field threshold-field"><span>MIN DAILY RAIN · MM</span><input type="number" min="0" max="50" step="1" value={cropThreshold} onChange={(event) => setCropThreshold(Number(event.target.value))}/></label>
         </div>
-        <div className="field-window-result" aria-live="polite">{runError ? <><span className="research-eyebrow">RUN HISTORY UNAVAILABLE</span><b>Saved rainfall runs could not be loaded.</b><small>{runError instanceof Error ? runError.message : 'Check the shared run-history connection.'} <button className="text-button" type="button" onClick={() => refreshRuns()}>Retry</button></small></> : !runResponse ? <><span className="research-eyebrow">LOADING RUN HISTORY</span><b>Loading saved rainfall runs…</b><small>Connecting to the shared workspace.</small></> : !activeRun ? <><span className="research-eyebrow">AWAITING MODEL RUN</span><b>{runs.some((run) => run.targetColumn === 'precipitation_mm') ? 'Select a rainfall run to screen dates.' : 'No evaluated rainfall runs yet.'}</b><small>Run a rainfall forecast in the ST-GNN lab, then return here to explore candidate windows.</small></> : sowingDate ? <><span className="research-eyebrow">FIRST MATCHING DATE</span><b>{sowingDate}</b><small>{crop} · predicted rainfall within the selected threshold band</small></> : <><span className="research-eyebrow">NO MATCH IN THIS HORIZON</span><b>Try another rainfall threshold.</b><small>No forecast day meets this screen for {crop}.</small></>}</div>
+        <div className="field-window-result" aria-live="polite">{runError ? <><span className="research-eyebrow">RUN HISTORY UNAVAILABLE</span><b>Saved rainfall runs could not be loaded.</b><small>{runError instanceof Error ? runError.message : 'Check the shared run-history connection.'} <button className="text-button" type="button" onClick={() => refreshRuns()}>Retry</button></small></> : !runResponse ? <><span className="research-eyebrow">LOADING RUN HISTORY</span><b>Loading saved rainfall runs…</b><small>Connecting to the shared workspace.</small></> : !activeRun ? <><span className="research-eyebrow">AWAITING MODEL RUN</span><b>{runs.some((run) => run.targetColumn === 'precipitation_mm') ? 'Select a rainfall run to screen dates.' : 'No evaluated rainfall runs yet.'}</b><small>Run a rainfall forecast in the ST-GNN lab, then return here to explore candidate windows.</small></> : sowingDate ? <><span className="research-eyebrow">FIRST MATCHING DATE</span><b>{sowingDate}</b><small>{crop} · {sowingPoint?.value.toFixed(1)} mm/day predicted</small></> : <><span className="research-eyebrow">NO MATCH IN THIS HORIZON</span><b>Try another rainfall threshold.</b><small>{rainfallRange ? `Forecast range: ${rainfallRange.minimum.toFixed(1)}–${rainfallRange.maximum.toFixed(1)} mm/day. Lower the threshold or select another rainfall run.` : `No forecast day meets this screen for ${crop}.`}</small></>}</div>
         <p className="field-planner-caveat"><CircleHelp size={14}/> This screen is a model-based research aid, not agronomic advice or an auspicious-time recommendation.</p>
       </div>
     </section>}
