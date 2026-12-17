@@ -34,7 +34,7 @@ type ModelRun = {
   metrics: { mae: number; rmse: number; mse: number; r2: number; nse: number; correlation: number; holdoutSamples: number; testStart: string; testEnd: string; trainingSamples: number; stations: number; graphEdges: number; targetMean: number }
   ablation: { available: boolean; reason?: string; baselineRmse?: number; celestialRmse?: number; improvementPct?: number; betterWithCelestial?: boolean; celestialFeatureCount?: number }
   forecast: ForecastPoint[]
-  modelConfig: { architecture: string; forecastDrivers: string; includeCelestial: boolean; dataFrequency: string; celestialFeatures?: string[] }
+  modelConfig: { architecture: string; forecastDrivers: string; includeCelestial: boolean; dataFrequency: string; seed?: number; comparisonWindow?: string; celestialFeatures?: string[] }
   dataEnd?: string
   featureNames?: string[]
   sourceDatasets?: string[]
@@ -52,11 +52,15 @@ type EphemerisResponse = {
 
 type Notice = { kind: 'success' | 'error' | 'info'; text: string } | null
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, { cache: 'no-store' })
-  const payload = await response.json()
-  if (!response.ok) throw new Error(payload.error ?? 'Request failed.')
+async function parseApiResponse<T>(response: Response): Promise<T> {
+  const payload = await response.json().catch(() => null) as { error?: string } | null
+  if (!response.ok) throw new Error(payload?.error ?? 'The server could not complete this request. Please try again.')
+  if (!payload) throw new Error('The server returned an unreadable response. Please try again.')
   return payload as T
+}
+
+async function fetchJson<T>(url: string): Promise<T> {
+  return parseApiResponse<T>(await fetch(url, { cache: 'no-store' }))
 }
 
 function formatBytes(bytes: number) {
@@ -65,16 +69,6 @@ function formatBytes(bytes: number) {
 
 function targetLabel(target: string) {
   return ({ precipitation_mm: 'Daily rainfall', temperature_c: 'Air temperature', humidity_pct: 'Relative humidity', tide_m: 'Daily high tide', sst_c: 'Sea-surface temperature', soil_moisture_pct: 'Soil moisture' } as Record<string, string>)[target] ?? target
-}
-
-function autoTargetFor(category: string, datasets: Dataset[]) {
-  if (category === 'tides' && datasets.some((dataset) => !isCoastalStation(dataset.stateCode, dataset.regionName))) return undefined
-  const preferred = category === 'tides'
-    ? ['tide_m', 'sst_c', 'precipitation_mm']
-    : category === 'crops'
-      ? ['soil_moisture_pct', 'precipitation_mm', 'temperature_c']
-      : ['precipitation_mm', 'tide_m', 'temperature_c', 'humidity_pct', 'sst_c', 'soil_moisture_pct']
-  return preferred.find((target) => datasets.some((dataset) => dataset.columns.includes(target)))
 }
 
 function distanceKm(latitudeA: number, longitudeA: number, latitudeB: number, longitudeB: number) {
@@ -178,11 +172,11 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
   const needsDatasets = section === 'overview' || section === 'data' || section === 'pipeline'
   const needsRuns = section === 'overview' || section === 'regions' || section === 'pipeline' || section === 'forecasts' || section === 'field-windows'
   const { data: datasetResponse, error: datasetError, isValidating: isSyncingDatasets, mutate: refreshDatasets } = useSWR<{ datasets: Dataset[] }>(needsDatasets ? '/api/datasets' : null, fetchJson, {
-    refreshInterval: 10_000,
+    refreshInterval: 30_000,
     revalidateOnFocus: true,
     revalidateOnReconnect: true,
   })
-  const { data: runResponse, error: runError, mutate: refreshRuns } = useSWR<{ runs: ModelRun[] }>(needsRuns ? '/api/model-runs' : null, fetchJson, { refreshInterval: 30_000 })
+  const { data: runResponse, error: runError, mutate: refreshRuns } = useSWR<{ runs: ModelRun[] }>(needsRuns ? '/api/model-runs' : null, fetchJson, { refreshInterval: 60_000 })
   const [stateCode, setStateCode] = useState('KA')
   const [station, setStation] = useState('Mangaluru')
   const [category, setCategory] = useState('weather')
@@ -194,6 +188,7 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
   const [forecastDays, setForecastDays] = useState(7)
   const [includeCelestial, setIncludeCelestial] = useState(true)
   const [pending, setPending] = useState<'upload' | 'power' | 'train' | 'ephemeris' | 'location' | null>(null)
+  const [deletingDatasetIds, setDeletingDatasetIds] = useState<Set<string>>(() => new Set())
   const [notice, setNotice] = useState<Notice>(null)
   const [activeRun, setActiveRun] = useState<ModelRun | null>(null)
   const [ephemerisDate, setEphemerisDate] = useState(() => new Date().toISOString().slice(0, 10))
@@ -241,42 +236,6 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
   const chartData = useMemo(() => activeRun?.forecast.map((point) => ({ ...point, band: Math.max(0, point.upper - point.lower) })) ?? [], [activeRun])
   const selectedPlanet = ephemeris?.planets.find((planet) => planet.name === selectedPlanetName) ?? ephemeris?.planets[0]
 
-  async function autoTrainAfterInsert(dataset: Dataset) {
-    const related = [dataset, ...(datasets.filter((item) => item.stateCode === dataset.stateCode && selectedIds.includes(item.id)))]
-    const uniqueRelated = [...new Map(related.map((item) => [item.id, item])).values()].slice(0, 10)
-    const targetColumn = autoTargetFor(dataset.category, uniqueRelated)
-    if (!targetColumn) {
-      setNotice({ kind: 'info', text: `Saved ${dataset.name}. Auto-training will start when this region has a supported rainfall, tide, temperature, humidity, sea-temperature, or soil-moisture target.` })
-      return
-    }
-
-    setPending('train')
-    setNotice({ kind: 'info', text: `${dataset.name} is saved. Automatically training ${targetLabel(targetColumn)} from ${uniqueRelated.length} selected regional dataset${uniqueRelated.length === 1 ? '' : 's'}…` })
-    try {
-      const response = await fetch('/api/model-runs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          datasetIds: uniqueRelated.map((item) => item.id),
-          stateCode: dataset.stateCode,
-          regionName: INDIAN_REGIONS.find((item) => item.code === dataset.stateCode)?.name ?? dataset.regionName,
-          targetColumn,
-          forecastDays,
-          includeCelestial,
-        }),
-      })
-      const payload = await response.json()
-      if (!response.ok) throw new Error(payload.error ?? 'Automatic model training could not run.')
-      setActiveRun(payload.run)
-      setNotice({ kind: 'success', text: `Auto-training complete: ${targetLabel(targetColumn)} was scored on ${payload.run.metrics.holdoutSamples} unseen observations.` })
-      await Promise.all([refreshDatasets(), refreshRuns()])
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Add compatible history and try again.'
-      setNotice({ kind: 'info', text: `Dataset saved. Automatic training is waiting for compatible history: ${message}` })
-    } finally {
-      setPending(null)
-    }
-  }
 
   function selectStation(stationName: string, regionCode = stateCode) {
     setStation(stationName)
@@ -324,6 +283,13 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
     setSelectedIds(datasets.filter((dataset) => dataset.stateCode === nextState.code && dataset.columns.includes(nextTarget)).slice(0, 10).map((dataset) => dataset.id))
   }
 
+  function publishDataset(dataset: Dataset) {
+    void refreshDatasets((current) => ({
+      datasets: [dataset, ...(current?.datasets ?? []).filter((item) => item.id !== dataset.id)],
+    }), { revalidate: false })
+    void refreshDatasets().catch(() => undefined)
+  }
+
   async function uploadDataset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!file) {
@@ -339,14 +305,13 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
     body.set('regionName', selectedStation.name)
     try {
       const response = await fetch('/api/datasets', { method: 'POST', body })
-      const payload = await response.json()
-      if (!response.ok) throw new Error(payload.error ?? 'Upload failed.')
+      const payload = await parseApiResponse<{ dataset: Dataset }>(response)
       setFile(null)
       const input = document.getElementById('dataset-file') as HTMLInputElement | null
       if (input) input.value = ''
       setSelectedIds((current) => [...new Set([...current, payload.dataset.id])])
-      await refreshDatasets()
-      await autoTrainAfterInsert(payload.dataset)
+      publishDataset(payload.dataset)
+      setNotice({ kind: 'success', text: `Saved ${payload.dataset.name} with ${payload.dataset.rowCount.toLocaleString()} dated rows (${payload.dataset.dateStart} to ${payload.dataset.dateEnd}). It is ready to select in the ST-GNN lab.` })
     } catch (error) {
       setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Upload failed.' })
     } finally {
@@ -359,11 +324,10 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
     setNotice(null)
     try {
       const response = await fetch('/api/nasa-power', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stateCode, station: selectedStation.name }) })
-      const payload = await response.json()
-      if (!response.ok) throw new Error(payload.error ?? 'NASA POWER import failed.')
+      const payload = await parseApiResponse<{ dataset: Dataset; rowCount: number }>(response)
       setSelectedIds((current) => [...new Set([...current, payload.dataset.id])])
-      await refreshDatasets()
-      await autoTrainAfterInsert(payload.dataset)
+      publishDataset(payload.dataset)
+      setNotice({ kind: 'success', text: `Imported ${payload.rowCount.toLocaleString()} NASA POWER daily observations for ${selectedStation.name}. The dataset is ready in the ST-GNN lab.` })
     } catch (error) {
       setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'NASA POWER import failed.' })
     } finally {
@@ -402,15 +366,26 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
 
   async function removeDataset(dataset: Dataset) {
     if (!window.confirm(`Delete ${dataset.name} and its shared private file? This removes it for every workspace visitor.`)) return
+    setDeletingDatasetIds((current) => new Set(current).add(dataset.id))
+    setNotice({ kind: 'info', text: `Removing ${dataset.name} from the shared catalog…` })
     try {
       const response = await fetch(`/api/datasets/${dataset.id}`, { method: 'DELETE' })
-      const payload = await response.json()
-      if (!response.ok) throw new Error(payload.error ?? 'Delete failed.')
+      await parseApiResponse<{ deleted: boolean }>(response)
       setSelectedIds((current) => current.filter((id) => id !== dataset.id))
+      await refreshDatasets((current) => current ? ({
+        datasets: current.datasets.filter((item) => item.id !== dataset.id),
+      }) : current, { revalidate: false })
       setNotice({ kind: 'success', text: `${dataset.name} was removed from the shared workspace.` })
-      await refreshDatasets()
+      void refreshDatasets().catch(() => undefined)
     } catch (error) {
       setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Delete failed.' })
+      void refreshDatasets().catch(() => undefined)
+    } finally {
+      setDeletingDatasetIds((current) => {
+        const next = new Set(current)
+        next.delete(dataset.id)
+        return next
+      })
     }
   }
 
@@ -441,10 +416,12 @@ export default function KalaWorkspace({ section = 'overview' }: { section?: Work
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ datasetIds: selectedDatasets.map((dataset) => dataset.id), stateCode, regionName: state.name, targetColumn: target, forecastDays, includeCelestial }),
       })
-      const payload = await response.json()
-      if (!response.ok) throw new Error(payload.error ?? 'Training failed.')
+      const payload = await parseApiResponse<{ run: ModelRun }>(response)
       setActiveRun(payload.run)
-      setNotice({ kind: 'success', text: `Model evaluated on ${payload.run.metrics.holdoutSamples} unseen observations from ${payload.run.metrics.testStart}.` })
+      const comparisonNote = payload.run.ablation.available
+        ? ` Paired RMSE: ${payload.run.ablation.baselineRmse} without versus ${payload.run.ablation.celestialRmse} with celestial inputs.`
+        : includeCelestial ? ` Celestial comparison unavailable: ${payload.run.ablation.reason ?? 'historical features were not available.'}` : ''
+      setNotice({ kind: 'success', text: `Model evaluated on ${payload.run.metrics.holdoutSamples} unseen observations from ${payload.run.metrics.testStart}.${comparisonNote}` })
       await refreshRuns()
     } catch (error) {
       setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Training failed.' })
@@ -583,7 +560,7 @@ const rightAscensionFormat = (degrees: number) => {
           <td>{dataset.dateStart ?? '—'}<small className="table-subline">to {dataset.dateEnd ?? '—'}</small></td>
           <td>{dataset.rowCount.toLocaleString()}</td>
           <td><div className="column-chips">{dataset.columns.slice(0, 4).map((column) => <span key={column}>{column}</span>)}{dataset.columns.length > 4 && <span>+{dataset.columns.length - 4}</span>}</div></td>
-          <td><div className="dataset-actions"><a href={`/api/datasets/${dataset.id}/file`} aria-label={`Download ${dataset.name}`} title="Download CSV"><ArrowDownToLine size={14}/></a><button type="button" onClick={() => removeDataset(dataset)} aria-label={`Delete ${dataset.name}`} title="Delete shared dataset"><Trash2 size={14}/></button></div></td>
+          <td><div className="dataset-actions"><a href={`/api/datasets/${dataset.id}/file`} aria-label={`Download ${dataset.name}`} title="Download CSV"><ArrowDownToLine size={14}/></a><button type="button" onClick={() => removeDataset(dataset)} disabled={deletingDatasetIds.has(dataset.id)} aria-label={deletingDatasetIds.has(dataset.id) ? `Deleting ${dataset.name}` : `Delete ${dataset.name}`} title="Delete shared dataset">{deletingDatasetIds.has(dataset.id) ? <LoaderCircle size={14} className="spin"/> : <Trash2 size={14}/>}</button></div></td>
         </tr>)}
       </tbody></table></div> : <div className="empty-datasets" role={datasetError ? 'alert' : 'status'} aria-live="polite"><div className="empty-orbit"><Database size={21}/></div><div><b>{datasetError ? 'Dataset registry unavailable' : !datasetResponse ? 'Loading shared catalog…' : 'Your shared catalog is ready'}</b><p>{datasetError ? 'Reconnect the project services to load the catalog.' : !datasetResponse ? 'Connecting to the shared catalog…' : 'Import NASA POWER observations or upload a CSV to begin a real experiment.'}</p></div></div>}
       {datasets.length > 0 && <div className="selection-note"><Check size={13}/>{selectedDatasets.length} selected for the next model run <span>·</span> Selection is shared only in this browser session</div>}
@@ -626,7 +603,7 @@ const rightAscensionFormat = (degrees: number) => {
     </section>}
 
     {section === 'pipeline' && <section className="research-section" id="pipeline">
-      <SectionTitle number="04" eyebrow="TRAIN · VALIDATE · ABLATE" title="Run a controlled experiment" detail="Spatial aggregation and lag features feed a neural network; the final 20% of dates remain out of training for chronological validation." icon={FlaskConical}/>
+      <SectionTitle number="04" eyebrow="TRAIN · VALIDATE · ABLATE" title="Run a controlled experiment" detail="Spatial aggregation and lag features feed a neural network; the final 20% of dates remain held out, and paired runs use the same reproducible seed." icon={FlaskConical}/>
       <div className="model-experiment-grid">
         <div className="model-config-card">
           <div className="model-config-heading"><div><span className="research-eyebrow">EXPERIMENT CONFIGURATION</span><h3>One target. One held-out test.</h3></div><span className="protocol-tag">DAILY · ST-GNN</span></div>
@@ -649,13 +626,14 @@ const rightAscensionFormat = (degrees: number) => {
         </div>
         <div className="architecture-card">
           <span className="research-eyebrow">MODEL PIPELINE</span>
-          <ol className="architecture-list"><li><span>01</span><div><b>Join &amp; validate</b><small>Normalize dates, station IDs, units and missing values.</small></div></li><li><span>02</span><div><b>Build spatial graph</b><small>Great-circle neighbor messages within 450 km.</small></div></li><li><span>03</span><div><b>Encode temporal context</b><small>1 / 3 / 7-day lags, rolling mean and annual cycle.</small></div></li><li><span>04</span><div><b>Fit neural regressor</b><small>Graph context → Dense 32 → Dense 16 → target.</small></div></li><li><span>05</span><div><b>Hold out &amp; ablate</b><small>Chronological 80 / 20 test; repeat without planet inputs.</small></div></li></ol>
+          <ol className="architecture-list"><li><span>01</span><div><b>Join &amp; validate</b><small>Normalize dates, station IDs, units and missing values.</small></div></li><li><span>02</span><div><b>Build spatial graph</b><small>Great-circle neighbor messages within 450 km.</small></div></li><li><span>03</span><div><b>Encode temporal context</b><small>1 / 3 / 7-day lags, rolling mean and annual cycle.</small></div></li><li><span>04</span><div><b>Fit neural regressor</b><small>Graph context → Dense 32 → Dense 16 → target · fixed seed 42.</small></div></li><li><span>05</span><div><b>Hold out &amp; ablate</b><small>Chronological 80 / 20 test; repeat without planet inputs.</small></div></li></ol>
           <div className="graph-equation"><code>hᵢ(t) = f( yᵢ[t−1,−3,−7], meanⱼ∈N(i) yⱼ[t−1], season(t), xᵢ(t−1) )</code></div>
         </div>
       </div>
       {activeRun && <article className="pipeline-result" aria-live="polite">
         <div className="pipeline-result-heading"><div><span className="research-eyebrow">LATEST EVALUATION · {activeRun.metrics.testStart}—{activeRun.metrics.testEnd}</span><h3>{activeRun.regionName} · {targetLabel(activeRun.targetColumn)}</h3></div><Link href="/workspace/forecasts">Open full results <span aria-hidden="true">→</span></Link></div>
         <div className="pipeline-result-metrics"><div><span>HOLDOUT RMSE</span><b>{activeRun.metrics.rmse}</b></div><div><span>UNSEEN SAMPLES</span><b>{activeRun.metrics.holdoutSamples.toLocaleString()}</b></div><div><span>TRAINING SAMPLES</span><b>{activeRun.metrics.trainingSamples.toLocaleString()}</b></div></div>
+        <p className="selected-source-list">{activeRun.modelConfig.comparisonWindow ?? 'Full selected history'} · fixed seed {activeRun.modelConfig.seed ?? 42}</p>
         {activeRun.ablation.available ? <div className="pipeline-compare-result"><span>WITHOUT CELESTIAL · RMSE <b>{activeRun.ablation.baselineRmse}</b></span><span>WITH CELESTIAL · RMSE <b>{activeRun.ablation.celestialRmse}</b></span><strong>{activeRun.ablation.improvementPct! > 0 ? '+' : ''}{activeRun.ablation.improvementPct}%</strong><small>{activeRun.ablation.betterWithCelestial ? 'lower RMSE with celestial inputs' : 'RMSE change with celestial inputs'}</small></div> : <p className="pipeline-compare-unavailable"><b>Celestial comparison not available.</b> {activeRun.ablation.reason ?? 'No historical celestial features were found in the selected data.'}</p>}
       </article>}
     </section>}

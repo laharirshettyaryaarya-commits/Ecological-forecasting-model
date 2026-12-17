@@ -26,10 +26,12 @@ function queryUrl(command: string, start: string, stop: string) {
   return `https://ssd.jpl.nasa.gov/api/horizons.api?${params.toString()}`
 }
 
-async function requestHorizons(command: string, start: string, stop: string, timeoutMs: number) {
+async function requestHorizons(command: string, start: string, stop: string, timeoutMs: number, deadlineSignal?: AbortSignal) {
   const url = queryUrl(command, start, stop)
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), next: { revalidate: 21600 } })
+    const timeoutSignal = AbortSignal.timeout(timeoutMs)
+    const signal = deadlineSignal ? AbortSignal.any([deadlineSignal, timeoutSignal]) : timeoutSignal
+    const response = await fetch(url, { signal, next: { revalidate: 21600 } })
     if (response.ok) return await response.json() as { result?: string; error?: string }
     if (![429, 502, 503, 504].includes(response.status) || attempt === 2) throw new Error(`NASA JPL Horizons request failed (${response.status}).`)
     await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)))
@@ -91,26 +93,29 @@ export async function fetchPlanetPositions(date: string): Promise<PlanetPosition
   return positions
 }
 
-export async function fetchPlanetarySeries(start: string, days: number): Promise<Map<string, number[]>> {
+export async function fetchPlanetarySeries(start: string, days: number, deadlineMs = 20_000): Promise<Map<string, number[]>> {
   const stop = new Date(`${start}T00:00:00.000Z`)
   stop.setUTCDate(stop.getUTCDate() + days + 1)
   const stopDate = stop.toISOString().slice(0, 10)
+  const deadlineSignal = AbortSignal.timeout(deadlineMs)
   const series: Array<readonly [string, number[]]> = []
-  for (let index = 0; index < PLANETS.length; index += 1) {
-    const planet = PLANETS[index]
-    const payload = await requestHorizons(planet.command, start, stopDate, 25_000)
-    if (!payload.result) throw new Error(payload.error ?? `No ephemeris series for ${planet.name}.`)
-    const section = payload.result.split('$$SOE')[1]?.split('$$EOE')[0]
-    if (!section) throw new Error(`NASA Horizons returned no ${planet.name} series.`)
-    const rows = section.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-    series.push([planet.key, rows.map((line) => {
-      const values = line.split(',').map((entry) => entry.trim())
-      const x = Number(values[2])
-      const y = Number(values[3])
-      if (!Number.isFinite(x) || !Number.isFinite(y)) return 0
-      return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360
-    })])
-    if (index < PLANETS.length - 1) await requestSpacing()
+  for (let index = 0; index < PLANETS.length; index += 3) {
+    const batch = await Promise.all(PLANETS.slice(index, index + 3).map(async (planet) => {
+      const payload = await requestHorizons(planet.command, start, stopDate, 25_000, deadlineSignal)
+      if (!payload.result) throw new Error(payload.error ?? `No ephemeris series for ${planet.name}.`)
+      const section = payload.result.split('$$SOE')[1]?.split('$$EOE')[0]
+      if (!section) throw new Error(`NASA Horizons returned no ${planet.name} series.`)
+      const rows = section.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+      return [planet.key, rows.map((line) => {
+        const values = line.split(',').map((entry) => entry.trim())
+        const x = Number(values[2])
+        const y = Number(values[3])
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return 0
+        return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360
+      })] as const
+    }))
+    series.push(...batch)
+    if (index + 3 < PLANETS.length) await requestSpacing()
   }
   return new Map(series)
 }

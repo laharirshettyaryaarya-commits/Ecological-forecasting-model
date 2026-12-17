@@ -19,6 +19,19 @@ type GeocodingResult = { name: string; admin1?: string; country?: string; latitu
 type GeocodingResponse = { results?: GeocodingResult[] }
 type WeatherResponse = { hourly?: { time?: string[]; temperature_2m?: number[]; relative_humidity_2m?: number[]; wind_speed_10m?: number[]; wind_direction_10m?: number[]; precipitation_probability?: number[]; weather_code?: number[] }; daily?: { time?: string[]; precipitation_sum?: number[]; precipitation_probability_max?: number[]; wind_gusts_10m_max?: number[]; snowfall_sum?: number[]; weather_code?: number[] } }
 type MarineResponse = { hourly?: { wave_height?: number[] } }
+type WeatherAction =
+  | { action: 'search'; query: string }
+  | { action: 'forecast'; latitude: number; longitude: number; timezone: string }
+
+async function requestWeatherApi<T>(body: WeatherAction): Promise<T> {
+  const response = await fetch('/api/hourly-weather', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
+  const payload = await response.json().catch(() => null) as { error?: string } | null
+  if (!response.ok) throw new Error(payload?.error ?? 'Weather request failed. Try again shortly.')
+  if (!payload) throw new Error('The weather service returned an unreadable response.')
+  return payload as T
+}
 
 function describeWeather(code: number | null) {
   if (code === null) return { label: 'Conditions unavailable', Icon: Cloud }
@@ -54,34 +67,26 @@ export default function HourlyWeatherForecast() {
   const [loading, setLoading] = useState(false)
 
   async function loadAtCoordinates(latitude: number, longitude: number, fallbackName: string) {
-    const reverseUrl = new URL('https://geocoding-api.open-meteo.com/v1/reverse')
-    reverseUrl.search = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude), language: 'en', format: 'json' }).toString()
-    const reverseResponse = await fetch(reverseUrl)
-    const reverse = reverseResponse.ok ? await reverseResponse.json() as GeocodingResponse : {}
-    const place = reverse.results?.[0] ?? { name: fallbackName, latitude, longitude, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }
-    await loadPlace(place)
+    await loadPlace({
+      name: fallbackName,
+      latitude,
+      longitude,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    })
   }
 
   async function loadPlace(place: GeocodingResult) {
     const timezone = place.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-    const params = new URLSearchParams({
-      latitude: String(place.latitude), longitude: String(place.longitude), timezone, forecast_days: '7', wind_speed_unit: 'kmh',
-      hourly: 'temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation_probability,weather_code',
-      daily: 'precipitation_sum,precipitation_probability_max,wind_gusts_10m_max,snowfall_sum,weather_code',
-    })
-    const weatherUrl = new URL('https://api.open-meteo.com/v1/forecast')
-    weatherUrl.search = params.toString()
-    const marineUrl = new URL('https://marine-api.open-meteo.com/v1/marine')
-    marineUrl.search = new URLSearchParams({ latitude: String(place.latitude), longitude: String(place.longitude), timezone, forecast_days: '2', hourly: 'wave_height' }).toString()
     const date = new Date().toISOString().slice(0, 10)
-    const [weatherResponse, marineResponse, skyResponse] = await Promise.all([
-      fetch(weatherUrl), fetch(marineUrl).catch(() => null), fetch(`/api/ephemeris?date=${date}`).catch(() => null),
-    ])
-    if (!weatherResponse.ok) throw new Error('Live weather guidance is temporarily unavailable. Try again shortly.')
-    const weather = await weatherResponse.json() as WeatherResponse
+    const skyRequest = fetch(`/api/ephemeris?date=${date}`)
+      .then(async (response) => response.ok ? await response.json() as CelestialContext : null)
+      .catch(() => null)
+    const weatherPayload = await requestWeatherApi<{ weather: WeatherResponse; marine: MarineResponse | null }>({
+      action: 'forecast', latitude: place.latitude, longitude: place.longitude, timezone,
+    })
+    const weather = weatherPayload.weather
     if (!weather.hourly?.time?.length || !weather.daily?.time?.length) throw new Error('The forecast provider returned incomplete weather data.')
-    const marine = marineResponse?.ok ? await marineResponse.json() as MarineResponse : null
-    const celestial = skyResponse?.ok ? await skyResponse.json() as CelestialContext : null
+    const marine = weatherPayload.marine
     const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date())
     const now = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
     const localHour = `${now.year}-${now.month}-${now.day}T${now.hour}:00`
@@ -106,7 +111,10 @@ export default function HourlyWeatherForecast() {
     setForecast({
       location: [place.name, place.admin1, place.country].filter(Boolean).join(', '), timezone, rows, days,
       waveHeight: marine?.hourly?.wave_height?.find((value) => Number.isFinite(value)) ?? null,
-      celestial, updatedAt: new Date().toISOString(),
+      celestial: null, updatedAt: new Date().toISOString(),
+    })
+    void skyRequest.then((celestial) => {
+      if (celestial) setForecast((current) => current ? { ...current, celestial } : current)
     })
   }
 
@@ -118,11 +126,8 @@ export default function HourlyWeatherForecast() {
       const queries = [...new Set([location.trim(), location.split(',').at(-1)?.trim() ?? location.trim()])]
       let place: GeocodingResult | undefined
       for (const query of queries) {
-        const url = new URL('https://geocoding-api.open-meteo.com/v1/search')
-        url.search = new URLSearchParams({ name: query, count: '1', language: 'en', format: 'json' }).toString()
-        const response = await fetch(url)
-        if (!response.ok) throw new Error('Location search is temporarily unavailable. Try again shortly.')
-        place = (await response.json() as GeocodingResponse).results?.[0]
+        const response = await requestWeatherApi<GeocodingResponse>({ action: 'search', query })
+        place = response.results?.[0]
         if (place) break
       }
       if (!place) throw new Error('No matching location found. Try a nearby city or district.')

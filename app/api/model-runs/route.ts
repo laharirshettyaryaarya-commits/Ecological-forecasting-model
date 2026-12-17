@@ -19,6 +19,7 @@ type ForecastPoint = { date: string; value: number; lower: number; upper: number
 
 const targetOptions = new Set(['precipitation_mm', 'temperature_c', 'humidity_pct', 'tide_m', 'sst_c', 'soil_moisture_pct'])
 const temporalFeatures = ['temperature_c', 'humidity_pct', 'tide_m', 'sst_c', 'soil_moisture_pct', 'yield_t_ha']
+const TRAINING_SEED = 42
 const celestialPattern = /^(sun|moon|mercury|venus|mars|jupiter|saturn|uranus|neptune|rahu|ketu)_(longitude|latitude|distance|phase|elongation)/
 
 function haversine(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
@@ -139,7 +140,7 @@ function standardize(train: number[][], all: number[][]) {
   return { means, scales, rows: all.map((row) => row.map((value, index) => (value - means[index]) / scales[index])) }
 }
 
-async function fitNetwork(features: number[][], targets: number[], split: number) {
+async function fitNetwork(features: number[][], targets: number[], split: number, seed = TRAINING_SEED) {
   const xTrainRaw = features.slice(0, split)
   const xAll = features
   const yTrainRaw = targets.slice(0, split)
@@ -150,9 +151,9 @@ async function fitNetwork(features: number[][], targets: number[], split: number
   await tf.ready()
   await tf.setBackend('cpu')
   const model = tf.sequential({ layers: [
-    tf.layers.dense({ inputShape: [features[0].length], units: 32, activation: 'relu' }),
-    tf.layers.dense({ units: 16, activation: 'relu' }),
-    tf.layers.dense({ units: 1, activation: 'linear' }),
+    tf.layers.dense({ inputShape: [features[0].length], units: 32, activation: 'relu', kernelInitializer: tf.initializers.glorotUniform({ seed }) }),
+    tf.layers.dense({ units: 16, activation: 'relu', kernelInitializer: tf.initializers.glorotUniform({ seed: seed + 1 }) }),
+    tf.layers.dense({ units: 1, activation: 'linear', kernelInitializer: tf.initializers.glorotUniform({ seed: seed + 2 }) }),
   ] })
   model.compile({ optimizer: tf.train.adam(0.01), loss: 'meanSquaredError' })
   const xTensor = tf.tensor2d(normalizedX.rows.slice(0, split))
@@ -263,7 +264,7 @@ export async function GET() {
   try {
     const runs = await db.select({ id: kalaModelRuns.id, stateCode: kalaModelRuns.stateCode, regionName: kalaModelRuns.regionName, targetColumn: kalaModelRuns.targetColumn, metrics: kalaModelRuns.metrics, ablation: kalaModelRuns.ablation, forecast: kalaModelRuns.forecast, modelConfig: kalaModelRuns.modelConfig, createdAt: kalaModelRuns.createdAt })
       .from(kalaModelRuns).where(and(eq(kalaModelRuns.workspaceId, SHARED_WORKSPACE_ID), eq(kalaModelRuns.userId, SHARED_USER_ID))).orderBy(desc(kalaModelRuns.createdAt)).limit(20)
-    return NextResponse.json({ runs })
+    return NextResponse.json({ runs }, { headers: { 'Cache-Control': 'no-store, max-age=0' } })
   } catch {
     return NextResponse.json({ error: 'Forecast history is temporarily unavailable.' }, { status: 503 })
   }
@@ -290,20 +291,30 @@ export async function POST(request: NextRequest) {
       if (!file || file.statusCode === 304) throw new Error(`The stored CSV for ${dataset.name} could not be read.`)
       return { dataset, csv: await new Response(file.stream).text() }
     }))
-    const records = combineDatasets(files, targetColumn)
+    let records = combineDatasets(files, targetColumn)
     if (records.length > 50_000) return NextResponse.json({ error: 'A single run supports up to 50,000 joined daily station observations.' }, { status: 413 })
     if (records.length < 120) return NextResponse.json({ error: `Only ${records.length} dated rows contain “${targetColumn}”. Upload more matched history; at least 120 target observations are required.` }, { status: 400 })
 
     let celestialHistoryNote = ''
+    let comparisonWindow = 'Full selected history'
     const hasUploadedCelestialHistory = records.some((record) => Object.keys(record.values).some((key) => celestialPattern.test(key)))
-    if (body.includeCelestial && !hasUploadedCelestialHistory) {
-      const dates = [...new Set(records.map((record) => record.date))].sort()
-      const firstDate = dates[0]
-      const lastDate = dates.at(-1)
-      const historyDays = firstDate && lastDate ? Math.round((Date.parse(`${lastDate}T00:00:00Z`) - Date.parse(`${firstDate}T00:00:00Z`)) / 86400000) : 0
+    if (body.includeCelestial === true && !hasUploadedCelestialHistory) {
+      let dates = [...new Set(records.map((record) => record.date))].sort()
+      let firstDate = dates[0]
+      let lastDate = dates.at(-1)
+      let historyDays = firstDate && lastDate ? Math.round((Date.parse(`${lastDate}T00:00:00Z`) - Date.parse(`${firstDate}T00:00:00Z`)) / 86400000) : 0
+      if (firstDate && lastDate && historyDays > 365) {
+        const recentStart = addDays(lastDate, -364)
+        records = records.filter((record) => record.date >= recentStart)
+        dates = [...new Set(records.map((record) => record.date))].sort()
+        firstDate = dates[0]
+        lastDate = dates.at(-1)
+        historyDays = firstDate && lastDate ? Math.round((Date.parse(`${lastDate}T00:00:00Z`) - Date.parse(`${firstDate}T00:00:00Z`)) / 86400000) : 0
+        comparisonWindow = `Most recent 365-day paired window (${firstDate} to ${lastDate})`
+      }
       if (firstDate && historyDays <= 365) {
         try {
-          const historicalSeries = await fetchPlanetarySeries(firstDate, historyDays + 1)
+          const historicalSeries = await fetchPlanetarySeries(firstDate, historyDays + 1, 20_000)
           records.forEach((record) => {
             const dayIndex = Math.round((Date.parse(`${record.date}T00:00:00Z`) - Date.parse(`${firstDate}T00:00:00Z`)) / 86400000)
             for (const [planet, longitudes] of historicalSeries) {
@@ -315,19 +326,25 @@ export async function POST(request: NextRequest) {
           celestialHistoryNote = 'NASA JPL historical ephemeris could not be loaded for this run; include ephemeris columns in the selected CSVs and retry the comparison.'
         }
       } else {
-        celestialHistoryNote = 'Automatic NASA JPL history is limited to one year per run; include ephemeris columns in the selected CSVs to compare a longer date range.'
+        celestialHistoryNote = 'The selected data does not contain enough dated history for an automatic JPL comparison.'
       }
+    } else if (body.includeCelestial === true && hasUploadedCelestialHistory) {
+      comparisonWindow = 'Full selected history with uploaded ephemeris'
     }
 
     const { byLocation, graph, positions, samples, featureNames } = buildSamples(records, targetColumn, state.code)
     if (samples.length < 100) return NextResponse.json({ error: `Only ${samples.length} graph-temporal samples remain after creating 7-day lags. At least 100 are required.` }, { status: 400 })
     const celestialKeys = featureNames.filter((name) => celestialPattern.test(name.replace(/_(sin|cos)$/, '')))
-    const includeCelestial = Boolean(body.includeCelestial) && celestialKeys.length > 0
+    const includeCelestial = body.includeCelestial === true && celestialKeys.length > 0
     const activeFeatureNames = includeCelestial ? featureNames : featureNames.filter((name) => !celestialPattern.test(name.replace(/_(sin|cos)$/, '')))
     const allSamples = samples.map((sample) => ({ ...sample, values: activeFeatureNames.map((name) => {
       const sourceIndex = featureNames.indexOf(name)
       return sourceIndex >= 0 ? sample.values[sourceIndex] : 0
     }) }))
+    const latestDate = records[records.length - 1].date
+    const planetarySeriesPromise = includeCelestial
+      ? fetchPlanetarySeries(addDays(latestDate, 1), forecastDays, 12_000).catch(() => null)
+      : Promise.resolve(null)
     const dates = [...new Set(allSamples.map((sample) => sample.date))]
     const firstHoldoutDate = dates[Math.floor(dates.length * 0.8)]
     const split = firstHoldoutDate ? allSamples.findIndex((sample) => sample.date >= firstHoldoutDate) : -1
@@ -361,9 +378,7 @@ export async function POST(request: NextRequest) {
       baseline.model.dispose()
     }
 
-    const latestDate = records[records.length - 1].date
-    let planetarySeries: Map<string, number[]> | null = null
-    if (includeCelestial) planetarySeries = await fetchPlanetarySeries(addDays(latestDate, 1), forecastDays)
+    const planetarySeries = await planetarySeriesPromise
     const standardization = fitted.normalizedX
     const forecast = forecastNetwork(fitted.model, standardization, fitted.targetMean, fitted.targetScale, byLocation, graph, activeFeatureNames, targetColumn, forecastDays, planetarySeries, latestDate)
     fitted.model.dispose()
@@ -371,7 +386,12 @@ export async function POST(request: NextRequest) {
     const forecastWithBand = forecast.map((point) => ({ ...point, lower: Number((targetColumn === 'precipitation_mm' ? Math.max(0, point.value - spread) : point.value - spread).toFixed(3)), upper: Number((point.value + spread).toFixed(3)), value: Number(point.value.toFixed(3)) }))
     const metrics = { mae: Number(mae.toFixed(3)), mse: Number(mse.toFixed(3)), rmse: Number(rmse.toFixed(3)), r2: Number(r2.toFixed(4)), nse: Number(r2.toFixed(4)), correlation: Number(correlation.toFixed(4)), holdoutSamples: testActual.length, testStart, testEnd: allSamples[allSamples.length - 1].date, trainingSamples: split, stations: byLocation.size, graphEdges: [...graph.values()].reduce((sum, edges) => sum + edges.length, 0), targetMean: Number(actualMean.toFixed(3)) }
     const runId = randomUUID()
-    const modelConfig = { architecture: 'Spatial neighbor aggregation + 7-day temporal lags + Dense(32)-Dense(16)-linear neural network', optimizer: 'Adam', epochs: 12, batchSize: 256, split: 'chronological 80/20 holdout', forecastDays, includeCelestial, celestialFeatures: includeCelestial ? celestialKeys : [], forecastDrivers: 'Future temperature, humidity, tide and soil values are held at the last uploaded observation; planetary vectors are queried from NASA JPL Horizons when the historical run includes celestial features.', dataFrequency: 'daily; repeated same-day tides are aggregated by daily maximum' }
+    const forecastDrivers = planetarySeries
+      ? 'Future temperature, humidity, tide and soil values are held at the last uploaded observation; planetary vectors were queried from NASA JPL Horizons.'
+      : includeCelestial
+        ? 'Future weather and soil values are held at the last uploaded observation; historical planetary inputs are carried forward because future JPL vectors were unavailable.'
+        : 'Future weather and soil values are held at the last uploaded observation; celestial inputs were not included.'
+    const modelConfig = { architecture: 'Spatial neighbor aggregation + 7-day temporal lags + Dense(32)-Dense(16)-linear neural network', optimizer: 'Adam', epochs: 12, batchSize: 256, seed: TRAINING_SEED, split: 'chronological 80/20 holdout', comparisonWindow, forecastDays, includeCelestial, celestialFeatures: includeCelestial ? celestialKeys : [], forecastDrivers, dataFrequency: 'daily; repeated same-day tides are aggregated by daily maximum' }
     await db.insert(kalaModelRuns).values({ id: runId, workspaceId: SHARED_WORKSPACE_ID, userId: SHARED_USER_ID, stateCode: state.code, regionName: String(body.regionName ?? state.name).slice(0, 100), targetColumn, datasetIds: datasets.map((dataset) => dataset.id), metrics, ablation, forecast: forecastWithBand, modelConfig })
     return NextResponse.json({ run: { id: runId, stateCode: state.code, regionName: String(body.regionName ?? state.name), targetColumn, metrics, ablation, forecast: forecastWithBand, modelConfig, featureNames: activeFeatureNames, dataEnd: latestDate, positions: Object.fromEntries(positions), sourceDatasets: datasets.map((dataset) => dataset.name) } }, { status: 201 })
   } catch (error) {
